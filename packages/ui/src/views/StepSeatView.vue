@@ -115,9 +115,9 @@ async function exportPackage(): Promise<void> {
 
   try {
     const text = store.exportPackage();
-    const name = sanitizeFileName(
-      `${classState.value.config.name}-第${classState.value.config.currentRound}轮`,
-    );
+    // 数据包文件名带上最后一轮次；还没排过就用下一轮
+    const round = latestSession.value?.round ?? classState.value.config.currentRound + 1;
+    const name = sanitizeFileName(`${classState.value.config.name}-第${round}轮`);
 
     downloadText(text, `${name}.seatpkg`);
   } catch (cause) {

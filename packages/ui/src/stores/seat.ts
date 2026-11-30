@@ -346,7 +346,8 @@ export const useSeatStore = defineStore("seat", () => {
     state.students = applyRoundToStudents(state.students, plan.assignments, state.constraints, {
       constrainedStudentsSkipAccumulation: state.config.constrainedStudentsSkipAccumulation,
     });
-    state.config.currentRound = plan.round + 1;
+    // currentRound 表示「已完成的轮数」，下一轮预览时用 currentRound + 1
+    state.config.currentRound = plan.round;
     await persist();
 
     sessions.value = await adapter.listSessions(state.config.id);
@@ -375,7 +376,7 @@ export const useSeatStore = defineStore("seat", () => {
 
       return value === undefined ? student : { ...student, cumulativeScore: value };
     });
-    state.config.currentRound = latest.round;
+    state.config.currentRound = latest.round - 1;
     credential.value = null;
     await adapter.deleteSession(latest.id);
     await persist();

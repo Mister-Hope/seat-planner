@@ -116,8 +116,7 @@ onMounted(async () => {
             上一步
           </Button>
           <p class="text-xs text-muted-foreground">
-            当前班级：{{ classState.config.name }} · 已排
-            {{ classState.config.currentRound - 1 }} 轮
+            当前班级：{{ classState.config.name }} · 已排 {{ classState.config.currentRound }} 轮
           </p>
           <Button
             variant="ghost"
