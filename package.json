@@ -6,7 +6,7 @@
   "license": "LicenseRef-Proprietary-NonCommercial",
   "type": "module",
   "scripts": {
-    "build": "pnpm -r --filter './packages/*' --if-present build",
+    "build": "pnpm -r --filter \"@seat/*\" --if-present build",
     "commit:verify": "node scripts/verifyCommit.ts",
     "desktop:build:mac": "pnpm --filter @seat/electron build:mac",
     "desktop:build:win": "pnpm --filter @seat/electron build:win",
@@ -17,7 +17,7 @@
     "prepare": "husky",
     "test": "vitest run && pnpm --filter @seat/electron test",
     "test:watch": "vitest",
-    "typecheck": "pnpm -r --filter './packages/*' --if-present typecheck",
+    "typecheck": "pnpm -r --filter \"@seat/*\" --if-present typecheck",
     "verify": "pnpm lint:check && pnpm typecheck && pnpm test && pnpm build"
   },
   "devDependencies": {
