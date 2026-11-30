@@ -18,6 +18,8 @@ const props = defineProps<{
   interactive?: boolean;
   /** 高亮选中的座位（个性化限制里点选固定座位用） */
   selectedSeatId?: string;
+  /** 高亮一组候选座位（Step3 右侧实时预览某条限制的可选范围） */
+  highlightedSeatIds?: Set<string>;
 }>();
 
 const emit = defineEmits<{
@@ -72,6 +74,7 @@ function onEnter(cell: SeatCell, event: MouseEvent): void {
             : 'border-dashed border-muted-foreground/30 bg-muted/40 text-muted-foreground',
           interactive ? 'cursor-crosshair hover:ring-2 hover:ring-primary/40' : '',
           selectedSeatId === `r${cell.row}c${cell.col}` ? 'ring-2 ring-primary ring-offset-1' : '',
+          highlightedSeatIds?.has(`r${cell.row}c${cell.col}`) ? 'border-2 border-emerald-500' : '',
         ]"
         @pointerdown="onDown(cell, $event)"
         @pointerenter="onEnter(cell, $event)"

@@ -3,6 +3,7 @@ import { storeToRefs } from "pinia";
 import { computed, ref, watch } from "vue";
 import { toast } from "vue-sonner";
 
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -24,9 +25,11 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { formatScore } from "@/lib/format";
 import { useSeatStore } from "@/stores/seat";
+import { ChevronsUpDown, Info } from "@lucide/vue";
 import type { SeatCell, StudentConstraint } from "@seat/core";
 import { SEAT_SCORE_VALUES, listSeats } from "@seat/core";
 
@@ -59,6 +62,8 @@ const error = ref("");
 const busy = ref(false);
 const removeOpen = ref(false);
 const pickingSeat = ref(false);
+const studentPickerOpen = ref(false);
+const studentQuery = ref("");
 
 const seats = computed(() => (classState.value ? listSeats(classState.value.board) : []));
 
@@ -67,6 +72,29 @@ const currentConstraint = computed<StudentConstraint | undefined>(() =>
 );
 
 const fixedSeatValue = computed(() => fixedSeatId.value || "none");
+
+const selectedStudent = computed(() =>
+  activeStudents.value.find((student) => student.id === targetStudentId.value),
+);
+
+/** 搜索框支持姓名/学号子串匹配（本仓没有引拼音库，见 README 的说明） */
+const filteredStudents = computed(() => {
+  const keyword = studentQuery.value.trim().toLowerCase();
+
+  if (keyword.length === 0) return activeStudents.value;
+
+  return activeStudents.value.filter(
+    (student) =>
+      student.name.toLowerCase().includes(keyword) ||
+      (student.studentNo ?? "").toLowerCase().includes(keyword),
+  );
+});
+
+function chooseStudent(studentId: string): void {
+  targetStudentId.value = studentId;
+  studentQuery.value = "";
+  studentPickerOpen.value = false;
+}
 
 /** 「已锁定」用老师看得懂的排/列文案，而不是 r3c5 这种内部 id */
 const lockedSeatLabel = computed(() => {
@@ -110,6 +138,8 @@ function loadFields(studentId: string): void {
   ignoreScoreInCum.value = constraint?.ignoreScoreInCum ?? false;
   error.value = "";
   pickingSeat.value = false;
+  studentQuery.value = "";
+  studentPickerOpen.value = false;
 }
 
 function reset(): void {
@@ -265,16 +295,44 @@ async function remove(): Promise<void> {
       <div class="grid max-h-[60vh] gap-4 overflow-y-auto pr-1">
         <div class="grid gap-1.5">
           <Label class="text-xs">学生</Label>
-          <select
-            v-model="targetStudentId"
-            class="h-9 w-full rounded-md border border-input bg-transparent px-2 text-sm"
-            :disabled="Boolean(props.studentId)"
-          >
-            <option value="" disabled>选择学生</option>
-            <option v-for="student in activeStudents" :key="student.id" :value="student.id">
-              {{ student.name }}（{{ student.studentNo || "无学号" }}）
-            </option>
-          </select>
+          <Popover v-model:open="studentPickerOpen">
+            <PopoverTrigger as-child>
+              <Button
+                variant="outline"
+                class="w-full justify-between font-normal"
+                :disabled="Boolean(props.studentId)"
+              >
+                <span v-if="selectedStudent">
+                  {{ selectedStudent.name }}（{{ selectedStudent.studentNo || "无学号" }}）
+                </span>
+                <span v-else class="text-muted-foreground">选择学生</span>
+                <ChevronsUpDown class="size-4 opacity-50" />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent class="w-[--reka-popover-trigger-width] p-2" align="start">
+              <Input v-model="studentQuery" placeholder="搜索姓名或学号" class="mb-2 h-8" />
+              <div class="max-h-60 overflow-y-auto">
+                <button
+                  v-for="student in filteredStudents"
+                  :key="student.id"
+                  type="button"
+                  class="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-sm hover:bg-accent"
+                  @click="chooseStudent(student.id)"
+                >
+                  <span>{{ student.name }}</span>
+                  <span class="text-xs text-muted-foreground">{{
+                    student.studentNo || "无学号"
+                  }}</span>
+                </button>
+                <p
+                  v-if="filteredStudents.length === 0"
+                  class="px-2 py-3 text-sm text-muted-foreground"
+                >
+                  没有匹配的学生
+                </p>
+              </div>
+            </PopoverContent>
+          </Popover>
         </div>
 
         <div class="grid gap-1.5">
@@ -368,6 +426,16 @@ async function remove(): Promise<void> {
             </select>
           </div>
         </div>
+
+        <Alert
+          v-if="scoreMin !== '' || scoreMax !== ''"
+          class="border-emerald-300 bg-emerald-50 text-emerald-900"
+        >
+          <Info />
+          <AlertDescription class="text-emerald-900">
+            已设置分值区间，本轮排座将自动忽略该生的累计好坏分值条件。
+          </AlertDescription>
+        </Alert>
 
         <div class="flex items-center justify-between rounded-md border p-3">
           <div class="grid gap-0.5">

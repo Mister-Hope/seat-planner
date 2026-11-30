@@ -3,6 +3,7 @@ import { storeToRefs } from "pinia";
 import { computed, ref } from "vue";
 import { toast } from "vue-sonner";
 
+import BoardGrid from "@/components/business/BoardGrid.vue";
 import ConstraintDialog from "@/components/business/ConstraintDialog.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,6 +24,7 @@ import { useSeatStore } from "@/stores/seat";
 import { AlertTriangle, Pencil, Plus, SlidersHorizontal, Trash2 } from "@lucide/vue";
 import type { StudentConstraint } from "@seat/core";
 import {
+  candidateSeatsForConstraint,
   conflictsWithLuckDirection,
   describeConstraint,
   isLuckExempt,
@@ -34,6 +36,8 @@ const { classState, activeStudents, luckPreview, constraintByStudent } = storeTo
 
 const dialogOpen = ref(false);
 const dialogStudentId = ref<string | undefined>();
+/** 右侧棋盘实时预览：当前选中的那条限制 */
+const previewStudentId = ref("");
 
 async function applyLimits(nextUpper: number, nextLower: number): Promise<void> {
   try {
@@ -125,6 +129,27 @@ async function removeConstraint(constraint: StudentConstraint): Promise<void> {
   const removed = await store.removeConstraint(constraint.studentId);
 
   if (removed) toast.success("已移除限制");
+}
+
+const previewRow = computed(() =>
+  constraintRows.value.find((row) => row.constraint.studentId === previewStudentId.value),
+);
+
+/** 该生本轮的可选座位（固定座位/行列区间/分值区间取交集），用于右侧绿色高亮 */
+const previewSeatIds = computed(() => {
+  const constraint = previewRow.value?.constraint;
+
+  if (!constraint || !classState.value) return new Set<string>();
+
+  return new Set(
+    candidateSeatsForConstraint(constraint, classState.value.board).map(
+      (seat) => `r${seat.row}c${seat.col}`,
+    ),
+  );
+});
+
+function focusConstraint(studentId: string): void {
+  previewStudentId.value = studentId;
 }
 
 function studentName(studentId: string): string {
@@ -255,7 +280,17 @@ function constraintDescription(constraint: StudentConstraint): string {
               </TableRow>
             </TableHeader>
             <TableBody>
-              <TableRow v-for="row in constraintRows" :key="row.constraint.studentId">
+              <TableRow
+                v-for="row in constraintRows"
+                :key="row.constraint.studentId"
+                class="cursor-pointer"
+                :class="
+                  previewStudentId === row.constraint.studentId
+                    ? 'bg-accent/60'
+                    : 'hover:bg-accent/30'
+                "
+                @click="focusConstraint(row.constraint.studentId)"
+              >
                 <TableCell class="font-medium">
                   {{ row.student?.name ?? studentName(row.constraint.studentId) }}
                 </TableCell>
@@ -300,6 +335,29 @@ function constraintDescription(constraint: StudentConstraint): string {
         <p class="text-xs text-muted-foreground">
           在班 {{ activeStudents.length }} 人，其中 {{ constraintByStudent.size }} 人有个性化限制。
         </p>
+
+        <div v-if="classState" class="grid gap-2 rounded-md border p-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-sm font-medium">
+              <template v-if="previewRow">
+                {{ previewRow.student?.name ?? studentName(previewRow.constraint.studentId) }}
+                的可选座位
+              </template>
+              <template v-else>棋盘点选预览</template>
+            </span>
+            <span v-if="previewRow" class="text-xs text-muted-foreground">
+              绿色描边 = 可选（{{ previewSeatIds.size }} 个），点表格任意一行切换
+            </span>
+            <span v-else class="text-xs text-muted-foreground">点上面表格里的学生查看可选座位</span>
+          </div>
+          <div class="overflow-x-auto">
+            <BoardGrid
+              class="min-w-[560px]"
+              :board="classState.board"
+              :highlighted-seat-ids="previewSeatIds"
+            />
+          </div>
+        </div>
       </CardContent>
     </Card>
 

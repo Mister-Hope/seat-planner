@@ -77,6 +77,26 @@ vi.mock("@/adapters", () => ({ createStorageAdapter: () => memory.adapter }));
 const { default: ConstraintDialog } = await import("@/components/business/ConstraintDialog.vue");
 const { useSeatStore } = await import("@/stores/seat");
 
+/** 学生选择器是搜索式 Popover：先点触发器，再点列表里的学生 */
+async function chooseStudent(name: string): Promise<void> {
+  const trigger = [...document.querySelectorAll("button")].find((item) =>
+    item.textContent?.includes("选择学生"),
+  );
+
+  expect(trigger).toBeDefined();
+  trigger!.click();
+  await nextTick();
+  await flushPromises();
+
+  const option = [...document.querySelectorAll("button")].find((item) =>
+    item.textContent?.includes(name),
+  );
+
+  expect(option).toBeDefined();
+  option!.click();
+  await nextTick();
+}
+
 describe("个性化限制对话框", () => {
   beforeEach(() => {
     memory.classes.clear();
@@ -101,14 +121,10 @@ describe("个性化限制对话框", () => {
     await nextTick();
 
     // Dialog 内容被 Teleport 到 body，只能从 document 里找
-    const studentSelect = document.querySelector<HTMLSelectElement>("select");
+    await chooseStudent("张三");
 
-    expect(studentSelect).not.toBeNull();
-    studentSelect!.value = student!.id;
-    studentSelect!.dispatchEvent(new Event("change"));
-    await nextTick();
     // 选中后不应被 watch 清空
-    expect(studentSelect!.value).toBe(student!.id);
+    expect(document.body.textContent).toContain("张三（1001）");
 
     const reasonInput = document.querySelector<HTMLInputElement>("input[placeholder^='例如']");
 
@@ -144,11 +160,7 @@ describe("个性化限制对话框", () => {
     mount(ConstraintDialog, { props: { open: true }, attachTo: document.body });
     await nextTick();
 
-    const studentSelect = document.querySelector<HTMLSelectElement>("select");
-
-    studentSelect!.value = student!.id;
-    studentSelect!.dispatchEvent(new Event("change"));
-    await nextTick();
+    await chooseStudent("李四");
 
     const rowInputs = [...document.querySelectorAll<HTMLInputElement>('input[type="number"]')];
 
@@ -191,19 +203,18 @@ describe("个性化限制对话框", () => {
       "replace",
       "studentNo",
     );
-    const [student] = store.activeStudents;
 
     mount(ConstraintDialog, { props: { open: true }, attachTo: document.body });
     await nextTick();
 
-    const selects = [...document.querySelectorAll<HTMLSelectElement>("select")];
+    await chooseStudent("王五");
 
-    // 0:学生 1:固定座位
-    selects[0]!.value = student!.id;
-    selects[0]!.dispatchEvent(new Event("change"));
-    await flushPromises();
-    selects[1]!.value = "r1c1";
-    selects[1]!.dispatchEvent(new Event("change"));
+    // 只剩一个 select：固定座位
+    const select = document.querySelector<HTMLSelectElement>("select");
+
+    expect(select).not.toBeNull();
+    select!.value = "r1c1";
+    select!.dispatchEvent(new Event("change"));
     await nextTick();
 
     const rowInputs = [...document.querySelectorAll<HTMLInputElement>('input[type="number"]')];

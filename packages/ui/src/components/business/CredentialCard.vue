@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import QRCode from "qrcode";
+import { computed, ref, watch } from "vue";
 import { toast } from "vue-sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -15,6 +16,37 @@ const props = defineProps<{ credential: SeatingCredential }>();
 const copied = ref("");
 
 const isWorker = computed(() => props.credential.authority === "worker");
+
+/** 自包含凭证串：二维码里放同一份文本，扫码即可粘进校验器 */
+const credentialString = computed(() => encodeCredentialString(props.credential));
+
+/** 二维码单幅最多约 1.2KB（纠错 M 级），超过就只给凭证串，避免生成一张扫不出的图 */
+const QR_TEXT_LIMIT = 1200;
+
+const qrDataUrl = ref("");
+const qrTooLarge = computed(() => credentialString.value.length > QR_TEXT_LIMIT);
+
+watch(
+  credentialString,
+  async (text) => {
+    if (text.length > QR_TEXT_LIMIT) {
+      qrDataUrl.value = "";
+      return;
+    }
+
+    try {
+      qrDataUrl.value = await QRCode.toDataURL(text, {
+        errorCorrectionLevel: "M",
+        margin: 1,
+        width: 220,
+      });
+    } catch {
+      // 二维码生成失败不影响凭证本身，凭证串与 JSON 仍然可用
+      qrDataUrl.value = "";
+    }
+  },
+  { immediate: true },
+);
 
 async function copy(text: string, label: string): Promise<void> {
   try {
@@ -118,6 +150,22 @@ async function copy(text: string, label: string): Promise<void> {
           <span class="font-mono text-lg font-semibold tracking-[0.2em]">
             {{ credential.shortCode }}
           </span>
+        </div>
+        <div class="flex items-center gap-3 rounded-md border p-3">
+          <img
+            v-if="qrDataUrl"
+            :src="qrDataUrl"
+            alt="凭证校验二维码"
+            class="size-28 shrink-0 rounded bg-white p-1"
+          />
+          <div class="grid gap-1 text-xs">
+            <span class="text-muted-foreground">自包含校验二维码</span>
+            <span v-if="qrDataUrl">用手机扫码，把文本粘进「凭证真伪校验」即可离线核对。</span>
+            <span v-else-if="qrTooLarge"
+              >名单较大，二维码容量不足，请改用「复制凭证串」或导入数据包校验。</span
+            >
+            <span v-else>当前浏览器无法生成二维码，请使用「复制凭证串」。</span>
+          </div>
         </div>
         <div class="grid gap-1 rounded-md border p-3">
           <span class="text-muted-foreground">SHA-256</span>
