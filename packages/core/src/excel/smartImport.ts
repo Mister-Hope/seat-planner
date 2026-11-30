@@ -149,8 +149,19 @@ function buildMapping(headers: string[]): FieldMapping {
   return mapping;
 }
 
-function mappingScore(mapping: FieldMapping): number {
-  return Object.values(mapping).filter((value) => value != null).length;
+/** 表头打分用「映射得分之和」而不是「命中字段数」： 否则单列名单里的大标题「学生名单」（子串命中「学生」，得 1 分）会和真正的表头「姓名」 （精确命中，100+ 分）打平，导致大标题被当成表头。 */
+function mappingScore(mapping: FieldMapping, headers: string[]): number {
+  let total = 0;
+
+  for (const [field, column] of Object.entries(mapping)) {
+    if (column == null) continue;
+
+    const matched = matchField(headers[column] ?? "");
+
+    if (matched && matched.field === field) total += matched.score;
+  }
+
+  return total;
 }
 
 function readWorkbook(data: ArrayBuffer | Uint8Array): XLSX.WorkBook {
@@ -197,7 +208,7 @@ export function analyzeStudentWorkbook(data: ArrayBuffer | Uint8Array): ParsedSt
   for (let rowIndex = 0; rowIndex < scanLimit; rowIndex++) {
     const row = matrix[rowIndex] ?? [];
     const mapping = buildMapping(row);
-    const score = mapping.name == null ? 0 : mappingScore(mapping);
+    const score = mapping.name == null ? 0 : mappingScore(mapping, row);
 
     if (score > bestScore) {
       bestScore = score;

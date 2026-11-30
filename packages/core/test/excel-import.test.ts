@@ -18,6 +18,18 @@ function workbookArray(rows: unknown[][]): ArrayBuffer {
 }
 
 describe("excel 智能导入", () => {
+  it("单列名单跳过标题行，把「姓名」当表头", () => {
+    const csv = "学生名单\n姓名\n张三\n李四\n";
+    const parsed = analyzeStudentWorkbook(new TextEncoder().encode(csv));
+
+    expect(parsed.headerRowIndex).toBe(1);
+    expect(parsed.headers).toEqual(["姓名"]);
+
+    const result = extractStudentRows(parsed);
+
+    expect(result.students.map((student) => student.name)).toEqual(["张三", "李四"]);
+  });
+
   it("同表同时有「序号」和「学号」时选学号列", () => {
     const data = workbookArray([
       ["序号", "姓名", "学号", "幸运分"],
