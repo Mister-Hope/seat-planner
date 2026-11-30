@@ -82,7 +82,9 @@ function onClick(cell: SeatCell, event: MouseEvent): void {
             : 'border-dashed border-muted-foreground/30 bg-muted/40 text-muted-foreground',
           interactive ? 'cursor-crosshair hover:ring-2 hover:ring-primary/40' : '',
           selectedSeatId === `r${cell.row}c${cell.col}` ? 'ring-2 ring-primary ring-offset-1' : '',
-          highlightedSeatIds?.has(`r${cell.row}c${cell.col}`) ? 'border-2 border-emerald-500' : '',
+          highlightedSeatIds?.has(`r${cell.row}c${cell.col}`)
+            ? 'ring-2 ring-emerald-500 ring-inset'
+            : '',
         ]"
         @pointerdown="onDown(cell, $event)"
         @pointerenter="onEnter(cell, $event)"

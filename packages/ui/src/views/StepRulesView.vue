@@ -135,6 +135,18 @@ const previewRow = computed(() =>
   constraintRows.value.find((row) => row.constraint.studentId === previewStudentId.value),
 );
 
+/** 别人锁定的固定座位会从公共池移走，预览时必须扣除，否则会高亮实际抢不到的座位 */
+const reservedByOthers = computed(() => {
+  const studentId = previewRow.value?.constraint.studentId;
+  const reserved = new Set<string>();
+
+  for (const item of classState.value?.constraints ?? []) {
+    if (item.studentId !== studentId && item.fixedSeatId) reserved.add(item.fixedSeatId);
+  }
+
+  return reserved;
+});
+
 /** 该生本轮的可选座位（固定座位/行列区间/分值区间取交集），用于右侧绿色高亮 */
 const previewSeatIds = computed(() => {
   const constraint = previewRow.value?.constraint;
@@ -142,9 +154,9 @@ const previewSeatIds = computed(() => {
   if (!constraint || !classState.value) return new Set<string>();
 
   return new Set(
-    candidateSeatsForConstraint(constraint, classState.value.board).map(
-      (seat) => `r${seat.row}c${seat.col}`,
-    ),
+    candidateSeatsForConstraint(constraint, classState.value.board)
+      .map((seat) => `r${seat.row}c${seat.col}`)
+      .filter((seatId) => !reservedByOthers.value.has(seatId)),
   );
 });
 
