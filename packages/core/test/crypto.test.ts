@@ -277,6 +277,27 @@ describe("worker Ed25519 签名校验", () => {
     expect(result.checks[0]?.id).toBe("payload-structure");
   });
 
+  it("座位/分配数组里有坏元素或未知签发方式时返回结构失败", async () => {
+    const valid = await issueLocalCredential(payload);
+    const broken: SeatingCredential = {
+      ...valid,
+      payload: { ...valid.payload, seats: [null as never] },
+    };
+
+    const badSeat = await verifyCredential(broken);
+
+    expect(badSeat.ok).toBe(false);
+    expect(badSeat.checks[0]?.id).toBe("payload-structure");
+
+    const unknownAuthority = await verifyCredential({
+      ...valid,
+      authority: "server" as never,
+    });
+
+    expect(unknownAuthority.ok).toBe(false);
+    expect(unknownAuthority.checks[0]?.id).toBe("payload-structure");
+  });
+
   it("声称权威签发却没有签名时判失败", async () => {
     const credential: SeatingCredential = {
       payload,

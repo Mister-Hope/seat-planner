@@ -43,6 +43,27 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value != null;
 }
 
+function isSeatPayload(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.seatId === "string" &&
+    typeof value.row === "number" &&
+    typeof value.col === "number" &&
+    typeof value.score === "number"
+  );
+}
+
+function isAssignmentPayload(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.studentNo === "string" &&
+    typeof value.name === "string" &&
+    typeof value.seatId === "string" &&
+    typeof value.seatScore === "number" &&
+    typeof value.cumScoreBefore === "number"
+  );
+}
+
 function isoText(value: unknown): value is string {
   return typeof value === "string" && Number.isFinite(Date.parse(value));
 }
@@ -110,7 +131,10 @@ export async function verifyCredential(
     !isRecord(credential) ||
     !isRecord(credential.payload) ||
     !Array.isArray(credential.payload.seats) ||
-    !Array.isArray(credential.payload.assignments)
+    !Array.isArray(credential.payload.assignments) ||
+    !credential.payload.seats.every((seat) => isSeatPayload(seat)) ||
+    !credential.payload.assignments.every((assignment) => isAssignmentPayload(assignment)) ||
+    (credential.authority !== "local" && credential.authority !== "worker")
   )
     return {
       ok: false,
@@ -119,7 +143,7 @@ export async function verifyCredential(
           "payload-structure",
           "凭证结构",
           false,
-          "凭证格式非法：缺少 payload.seats / payload.assignments 等必要字段",
+          "凭证格式非法：payload.seats / payload.assignments 字段缺失或元素损坏，或签发方式未知",
         ),
       ],
       payload: null,
@@ -183,7 +207,7 @@ export async function verifyCredential(
         ? `本地时间签发：${credential.authorityTimeIso}（离线降级，无法证明权威 UTC）`
         : authorityBound
           ? `权威 UTC：${credential.authorityTimeIso}（与排座时间相差 ${Math.round(authoritySkewMs / 1000)} 秒）`
-          : `权威时间与本轮排座时间相差 ${Math.round(authoritySkewMs / 60_000)} 分钟，超出容差，疑似旧结果重新签章`,
+          : `权威时间与本轮排座时间相差 ${Math.round(authoritySkewMs / 60_000)} 分钟，超出容差：可能是旧结果重新签章，也可能本机时间不准，请校准系统时间后重新确认`,
     ),
   );
 
@@ -288,8 +312,13 @@ export async function verifySeatPackage(
   if (
     !isRecord(seatPackage) ||
     !isRecord(seatPackage.class) ||
+    !isRecord(seatPackage.class.board) ||
+    !Array.isArray(seatPackage.class.board.cells) ||
     (seatPackage.lastRound != null &&
-      (!isRecord(seatPackage.lastRound) || !isRecord(seatPackage.lastRound.credential)))
+      (!isRecord(seatPackage.lastRound) ||
+        !isRecord(seatPackage.lastRound.plan) ||
+        !Array.isArray(seatPackage.lastRound.plan.assignments) ||
+        !isRecord(seatPackage.lastRound.credential)))
   )
     return {
       ok: false,
