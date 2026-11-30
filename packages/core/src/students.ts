@@ -145,20 +145,28 @@ export function mergeImportedStudents(
   let added = 0;
   let updated = 0;
 
-  const students = imported.map((row) => {
-    if (options.strategy === "replace") return createStudent({ ...row, id: idFactory() });
+  if (options.strategy === "replace") {
+    const replaced = imported.map((row) => createStudent({ ...row, id: idFactory() }));
 
+    return { students: replaced, added: replaced.length, updated: 0, deactivated: 0 };
+  }
+
+  const students: Student[] = Array.from({ length: imported.length });
+
+  function resolveRow(row: ImportedStudentRow, index: number): void {
     const previous = findPrevious(row);
 
     if (!previous) {
       added++;
-      return createStudent({ ...row, id: idFactory() });
+      students[index] = createStudent({ ...row, id: idFactory() });
+
+      return;
     }
 
     matchedIds.add(previous.id);
     updated++;
 
-    return {
+    students[index] = {
       ...previous,
       studentNo: previous.studentNo || row.studentNo,
       name: row.name,
@@ -166,11 +174,16 @@ export function mergeImportedStudents(
       note: row.note || previous.note,
       isActive: true,
     };
-  });
-
-  if (options.strategy === "replace") {
-    return { students, added: students.length, updated: 0, deactivated: 0 };
   }
+
+  // 两阶段匹配：先认领所有「带学号」的行，再处理空学号的行。
+  // 否则「空学号行先按姓名抢走了学号 002 的老生」，同号行只能新建，凭空造出重复学号。
+  imported.forEach((row, index) => {
+    if (row.studentNo.trim().length > 0) resolveRow(row, index);
+  });
+  imported.forEach((row, index) => {
+    if (row.studentNo.trim().length === 0) resolveRow(row, index);
+  });
 
   let deactivated = 0;
 

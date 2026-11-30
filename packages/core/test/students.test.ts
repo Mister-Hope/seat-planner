@@ -166,6 +166,26 @@ describe("导入匹配的边界情况", () => {
     expect(result.students.find((student) => student.studentNo === "001")?.isActive).toBe(false);
   });
 
+  it("空学号行与同学号行同时出现时不制造重复学号", () => {
+    let counter = 0;
+    const result = mergeImportedStudents(
+      [makeStudent("s1", "李四", -2, { studentNo: "002" })],
+      [
+        { name: "李四", studentNo: "", gender: "", note: "", cumulativeScore: 0 },
+        { name: "李四", studentNo: "002", gender: "", note: "", cumulativeScore: 0 },
+      ],
+      { strategy: "merge", idFactory: () => `new-${++counter}` },
+    );
+
+    const numbers = result.students
+      .filter((student) => student.isActive)
+      .map((student) => student.studentNo)
+      .filter((studentNo) => studentNo.length > 0);
+
+    expect(new Set(numbers).size).toBe(numbers.length);
+    expect(result.students.find((student) => student.id === "s1")?.cumulativeScore).toBe(-2);
+  });
+
   it("重名且都没学号时按出现顺序匹配，保留老生累计分", () => {
     let counter = 0;
     const existing = [makeStudent("s1", "张伟", 5), makeStudent("s2", "张伟", -2)];
