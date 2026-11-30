@@ -45,6 +45,14 @@ const memory = vi.hoisted(() => {
       deleteSession: async (id: string) => {
         sessions.delete(id);
       },
+      commitPlan: async (state: ClassState, session: SessionRecord) => {
+        classes.set(state.config.id, clone(state));
+        sessions.set(session.id, clone(session));
+      },
+      commitUndo: async (state: ClassState, sessionId: string) => {
+        sessions.delete(sessionId);
+        classes.set(state.config.id, clone(state));
+      },
       replaceClass: async (state: ClassState, session: SessionRecord | null) => {
         for (const [key, item] of sessions)
           if (item.classId === state.config.id) sessions.delete(key);
@@ -138,6 +146,55 @@ describe("seatStore", () => {
       ["张三", 1],
       ["李四", 1],
     ]);
+  });
+
+  it("确认期间修改棋盘或跳步会被忽略，快照与凭证保持一致", async () => {
+    await memory.adapter.saveClass(makeState());
+    const store = useSeatStore();
+
+    await store.initialize();
+
+    for (const cell of store.classState?.board.cells ?? []) cell.score = 1;
+
+    store.runPreview();
+    const previewBoard = store.preview?.assignments.map((item) => item.seatId);
+
+    // 让「确认」卡在落盘阶段，模拟 Worker 签章/写库的等待窗口
+    let release = (): void => {};
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const originalCommit = memory.adapter.commitPlan;
+    const commit = vi
+      .spyOn(memory.adapter, "commitPlan")
+      .mockImplementation(async (state, session) => {
+        await pending;
+        await originalCommit(state, session);
+      });
+
+    const stepBefore = store.step;
+    const confirming = store.confirmPlan();
+
+    expect(store.mutating).toBe(true);
+
+    try {
+      store.goToStep(2);
+      expect(store.step).toBe(stepBefore);
+
+      await store.paint({ row: 1, col: 1 }, { row: 1, col: 1 }, { isSeat: true, score: -2 });
+      expect(store.classState?.board.cells[0]?.score).toBe(1);
+    } finally {
+      release();
+      commit.mockRestore();
+    }
+
+    await confirming;
+
+    const [session] = await memory.adapter.listSessions("class-1");
+
+    expect(session?.plan.assignments.map((item) => item.seatId)).toEqual(previewBoard);
+    expect(session?.snapshot?.board.cells[0]?.score).toBe(1);
+    expect(store.credential?.proofHash).toBe(session?.credential.proofHash);
   });
 
   it("篡改过的数据包被拒绝，本地班级不受影响", async () => {

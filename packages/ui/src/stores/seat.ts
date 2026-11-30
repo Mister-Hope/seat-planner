@@ -217,6 +217,8 @@ export const useSeatStore = defineStore("seat", () => {
     strategy: "merge" | "replace",
     matchKey: "studentNo" | "name",
   ): Promise<ImportSummary> {
+    assertNotMutating();
+
     const state = classState.value;
 
     if (!state) throw new Error("请先选择班级");
@@ -234,6 +236,9 @@ export const useSeatStore = defineStore("seat", () => {
   }
 
   async function toggleStudentActive(studentId: string): Promise<void> {
+    // 确认/撤销落盘期间忽略编辑：避免 await 期间改状态导致凭证与快照错位
+    if (mutating.value) return;
+
     const state = classState.value;
 
     if (!state) return;
@@ -247,6 +252,9 @@ export const useSeatStore = defineStore("seat", () => {
   }
 
   async function setBoardSize(rows: number, cols: number): Promise<void> {
+    // 确认/撤销落盘期间忽略编辑：避免 await 期间改状态导致凭证与快照错位
+    if (mutating.value) return;
+
     const state = classState.value;
 
     if (!state) return;
@@ -258,6 +266,9 @@ export const useSeatStore = defineStore("seat", () => {
   }
 
   async function setPodium(podium: "top" | "bottom"): Promise<void> {
+    // 确认/撤销落盘期间忽略编辑：避免 await 期间改状态导致凭证与快照错位
+    if (mutating.value) return;
+
     const state = classState.value;
 
     if (!state) return;
@@ -273,6 +284,9 @@ export const useSeatStore = defineStore("seat", () => {
     to: { row: number; col: number },
     cell: { isSeat: boolean; score: SeatScore },
   ): Promise<void> {
+    // 确认/撤销落盘期间忽略编辑：避免 await 期间改状态导致凭证与快照错位
+    if (mutating.value) return;
+
     const state = classState.value;
 
     if (!state) return;
@@ -282,6 +296,9 @@ export const useSeatStore = defineStore("seat", () => {
   }
 
   async function setLuckLimits(upper: number, lower: number): Promise<void> {
+    // 确认/撤销落盘期间忽略编辑：避免 await 期间改状态导致凭证与快照错位
+    if (mutating.value) return;
+
     const state = classState.value;
 
     if (!state) return;
@@ -299,6 +316,9 @@ export const useSeatStore = defineStore("seat", () => {
   }
 
   async function setSkipAccumulation(enabled: boolean): Promise<void> {
+    // 确认/撤销落盘期间忽略编辑：避免 await 期间改状态导致凭证与快照错位
+    if (mutating.value) return;
+
     const state = classState.value;
 
     if (!state) return;
@@ -308,6 +328,8 @@ export const useSeatStore = defineStore("seat", () => {
   }
 
   async function saveConstraint(constraint: StudentConstraint): Promise<void> {
+    assertNotMutating();
+
     const state = classState.value;
 
     if (!state) return;
@@ -321,6 +343,9 @@ export const useSeatStore = defineStore("seat", () => {
   }
 
   async function removeConstraint(studentId: string): Promise<void> {
+    // 确认/撤销落盘期间忽略编辑：避免 await 期间改状态导致凭证与快照错位
+    if (mutating.value) return;
+
     const state = classState.value;
 
     if (!state) return;
@@ -366,45 +391,45 @@ export const useSeatStore = defineStore("seat", () => {
     busy.value = true;
 
     const classId = state.config.id;
-    const now = new Date().toISOString();
+    const confirmedAt = new Date().toISOString();
+    // 凭证记录「确认采纳」的时间；plan 的排座时间同步成同一时刻，
+    // 这样数据包里的排座时间被改 1 秒也能被凭证校验出来
+    const confirmedPlan: SeatingPlan = { ...plan, generatedAt: confirmedAt };
 
     try {
+      // 先冻结 payload 与结算快照，再等签章服务：等待期间用户改棋盘/名单也不会让凭证与快照错位
       const payload = buildCanonicalPayload({
-        plan,
+        plan: confirmedPlan,
         config: state.config,
         board: state.board,
-        // 凭证记录「确认采纳」的时间，而不是预览生成的时间
-        timestampIso: new Date().toISOString(),
+        timestampIso: confirmedAt,
       });
-      const issued = await issueCredential(payload, {
-        endpoint: workerEndpoint.value.trim() || undefined,
-      });
-
-      // 快照 = 本轮结算后的完整班级状态：历史重导出、撤销都要靠它，不能依赖「当前」棋盘
       const snapshot: ClassState = {
-        config: { ...state.config, currentRound: plan.round, updatedAt: now },
+        config: { ...state.config, currentRound: confirmedPlan.round, updatedAt: confirmedAt },
         board: cloneState(state.board),
         students: cloneState(
-          applyRoundToStudents(state.students, plan.assignments, state.constraints, {
+          applyRoundToStudents(state.students, confirmedPlan.assignments, state.constraints, {
             constrainedStudentsSkipAccumulation: state.config.constrainedStudentsSkipAccumulation,
           }),
         ),
         constraints: cloneState(state.constraints),
       };
 
+      const issued = await issueCredential(payload, {
+        endpoint: workerEndpoint.value.trim() || undefined,
+      });
       const session: SessionRecord = {
         id: globalThis.crypto.randomUUID(),
         classId,
-        round: plan.round,
-        createdAt: plan.generatedAt,
-        plan,
+        round: confirmedPlan.round,
+        createdAt: confirmedAt,
+        plan: confirmedPlan,
         credential: issued,
         snapshot,
       };
 
-      // 先落历史，再把班级结算状态写回；两步都写的是捕获到的 classId，不读「当前」班级
-      await adapter.saveSession(session);
-      await adapter.saveClass(snapshot);
+      // 单事务：历史与班级结算状态一起落盘，避免「历史写了、累计分没结算」的半成品
+      await adapter.commitPlan(snapshot, session);
       await refreshClasses();
 
       if (classState.value?.config.id !== classId)
@@ -459,8 +484,7 @@ export const useSeatStore = defineStore("seat", () => {
         constraints: cloneState(state.constraints),
       };
 
-      await adapter.deleteSession(latest.id);
-      await adapter.saveClass(next);
+      await adapter.commitUndo(next, latest.id);
       await refreshClasses();
 
       if (classState.value?.config.id === classId) {
@@ -616,6 +640,9 @@ export const useSeatStore = defineStore("seat", () => {
   }
 
   function goToStep(next: Step): void {
+    // 确认/撤销正在落盘时忽略跳步：await 期间改棋盘或名单会让凭证与快照不一致
+    if (mutating.value) return;
+
     step.value = next;
   }
 

@@ -30,6 +30,10 @@ export interface StorageAdapter {
   deleteSession: (id: string) => Promise<void>;
   /** 用数据包原子替换一个班级：整班数据 + 清空后的历史 + 可选的上一轮归档。 导入失败必须保持原数据不变（Dexie/SQLite 事务）。 */
   replaceClass: (state: ClassState, session: SessionRecord | null) => Promise<void>;
+  /** 确认排座：班级结算状态与本轮历史必须一起落盘（单事务），避免半成品 */
+  commitPlan: (state: ClassState, session: SessionRecord) => Promise<void>;
+  /** 撤销最近一轮：删除历史与回滚累计分必须一起落盘（单事务） */
+  commitUndo: (state: ClassState, sessionId: string) => Promise<void>;
 }
 
 /** Electron preload 暴露的桥接对象 */
@@ -43,6 +47,10 @@ export interface SeatDesktopBridge {
   deleteSession: (id: string) => Promise<void>;
   /** 用数据包原子替换一个班级：整班数据 + 清空后的历史 + 可选的上一轮归档。 导入失败必须保持原数据不变（Dexie/SQLite 事务）。 */
   replaceClass: (state: ClassState, session: SessionRecord | null) => Promise<void>;
+  /** 确认排座：班级结算状态与本轮历史必须一起落盘（单事务），避免半成品 */
+  commitPlan: (state: ClassState, session: SessionRecord) => Promise<void>;
+  /** 撤销最近一轮：删除历史与回滚累计分必须一起落盘（单事务） */
+  commitUndo: (state: ClassState, sessionId: string) => Promise<void>;
 }
 
 declare global {

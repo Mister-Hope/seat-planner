@@ -142,17 +142,21 @@ function importPackage(): void {
         <div class="flex items-center justify-between gap-2 pb-2">
           <Button
             variant="ghost"
-            :disabled="step === 1"
+            :disabled="step === 1 || store.mutating"
             @click="store.goToStep((step - 1) as Step)"
           >
             上一步
           </Button>
           <p class="text-xs text-muted-foreground">
-            当前班级：{{ classState.config.name }} · 已排 {{ classState.config.currentRound }} 轮
+            <span v-if="store.mutating" class="text-amber-600">正在保存本轮结果，请稍候…</span>
+            <span v-else
+              >当前班级：{{ classState.config.name }} · 已排
+              {{ classState.config.currentRound }} 轮</span
+            >
           </p>
           <Button
             variant="ghost"
-            :disabled="step === 4"
+            :disabled="step === 4 || store.mutating"
             @click="store.goToStep((step + 1) as Step)"
           >
             下一步

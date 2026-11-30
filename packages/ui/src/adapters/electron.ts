@@ -38,4 +38,12 @@ export class ElectronAdapter implements StorageAdapter {
   async replaceClass(state: ClassState, session: SessionRecord | null): Promise<void> {
     await this.bridge.replaceClass(cloneState(state), session ? cloneState(session) : null);
   }
+
+  async commitPlan(state: ClassState, session: SessionRecord): Promise<void> {
+    await this.bridge.commitPlan(cloneState(state), cloneState(session));
+  }
+
+  async commitUndo(state: ClassState, sessionId: string): Promise<void> {
+    await this.bridge.commitUndo(cloneState(state), sessionId);
+  }
 }

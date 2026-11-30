@@ -2,7 +2,18 @@ import { cloneState } from "@/lib/clone";
 import type { ClassState } from "@seat/core";
 
 import { SeatDatabase } from "./seat-db.js";
+import type { ClassRecord } from "./seat-db.js";
 import type { ClassSummary, SessionRecord, StorageAdapter } from "./types.js";
+
+/** 班级状态 → Dexie 记录：id/name/updatedAt 作为索引列单独冗余一份 */
+function toClassRecord(state: ClassState): ClassRecord {
+  return {
+    ...state,
+    id: state.config.id,
+    name: state.config.name,
+    updatedAt: state.config.updatedAt,
+  };
+}
 
 /** 浏览器端的持久层：Dexie + IndexedDB，离线可用，刷新不丢 */
 export class IndexedDbAdapter implements StorageAdapter {
@@ -34,12 +45,7 @@ export class IndexedDbAdapter implements StorageAdapter {
   async saveClass(state: ClassState): Promise<void> {
     const plain = cloneState(state);
 
-    await this.db.classes.put({
-      ...plain,
-      id: plain.config.id,
-      name: plain.config.name,
-      updatedAt: plain.config.updatedAt,
-    });
+    await this.db.classes.put(toClassRecord(plain));
   }
 
   async deleteClass(id: string): Promise<void> {
@@ -63,15 +69,29 @@ export class IndexedDbAdapter implements StorageAdapter {
     await this.db.sessions.delete(id);
   }
 
+  async commitPlan(state: ClassState, session: SessionRecord): Promise<void> {
+    const plainState = cloneState(state);
+    const plainSession = cloneState(session);
+
+    await this.db.transaction("rw", this.db.classes, this.db.sessions, async () => {
+      await this.db.classes.put(toClassRecord(plainState));
+      await this.db.sessions.put(plainSession);
+    });
+  }
+
+  async commitUndo(state: ClassState, sessionId: string): Promise<void> {
+    const plainState = cloneState(state);
+
+    await this.db.transaction("rw", this.db.classes, this.db.sessions, async () => {
+      await this.db.sessions.delete(sessionId);
+      await this.db.classes.put(toClassRecord(plainState));
+    });
+  }
+
   async replaceClass(state: ClassState, session: SessionRecord | null): Promise<void> {
     await this.db.transaction("rw", this.db.classes, this.db.sessions, async () => {
       await this.db.sessions.where("classId").equals(state.config.id).delete();
-      await this.db.classes.put({
-        ...state,
-        id: state.config.id,
-        name: state.config.name,
-        updatedAt: state.config.updatedAt,
-      });
+      await this.db.classes.put(toClassRecord(state));
 
       if (session) await this.db.sessions.put(session);
     });

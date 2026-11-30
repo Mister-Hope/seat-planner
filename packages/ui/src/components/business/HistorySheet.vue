@@ -30,6 +30,7 @@ import { useSeatStore } from "@/stores/seat";
 import { AlertTriangle, FileSpreadsheet, History, PackageOpen, RotateCcw } from "@lucide/vue";
 import { createSeatPackage } from "@seat/core";
 
+import BoardGrid from "./BoardGrid.vue";
 import CredentialCard from "./CredentialCard.vue";
 
 defineProps<{ open: boolean }>();
@@ -71,9 +72,29 @@ async function exportSession(session: SessionRecord, kind: "xlsx" | "package"): 
 }
 
 async function undo(): Promise<void> {
-  await store.undoLatest();
-  undoOpen.value = false;
-  toast.success("已撤销最近一轮，累计分已回滚");
+  try {
+    await store.undoLatest();
+    undoOpen.value = false;
+    toast.success("已撤销最近一轮，累计分已回滚");
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : "撤销失败，请稍后重试");
+  }
+}
+
+/** 历史回看：用当轮快照还原棋盘与座位分配 */
+function historyBoard(session: SessionRecord) {
+  const { snapshot } = session;
+
+  if (!snapshot) return null;
+
+  const assignments = new Map(
+    session.plan.assignments.map((assignment) => [
+      assignment.seatId,
+      { name: assignment.name, studentNo: assignment.studentNo, seatScore: assignment.seatScore },
+    ]),
+  );
+
+  return { board: snapshot.board, assignments };
 }
 </script>
 
@@ -126,7 +147,15 @@ async function undo(): Promise<void> {
             </Button>
           </div>
 
-          <CredentialCard v-if="selected?.id === session.id" :credential="session.credential" />
+          <div v-if="selected?.id === session.id" class="grid gap-2">
+            <BoardGrid
+              v-if="historyBoard(session)"
+              :board="historyBoard(session)!.board"
+              :assignments="historyBoard(session)!.assignments"
+            />
+            <p v-else class="text-xs text-muted-foreground">这一轮没有布局快照，无法回看棋盘。</p>
+            <CredentialCard :credential="session.credential" />
+          </div>
         </div>
 
         <p v-if="sessions.length === 0" class="py-10 text-center text-sm text-muted-foreground">

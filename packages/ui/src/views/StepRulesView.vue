@@ -74,6 +74,16 @@ const constraintRows = computed(() =>
     : [],
 );
 
+/** 分值区间 / 固定座位会豁免幸运度：单独用绿色提示列出，避免老师以为规则没生效 */
+const exemptRows = computed(() =>
+  constraintRows.value.filter(
+    (row) =>
+      row.constraint.fixedSeatId != null ||
+      row.constraint.scoreMin != null ||
+      row.constraint.scoreMax != null,
+  ),
+);
+
 const conflictRows = computed(() => {
   if (!classState.value) return [];
 
@@ -221,6 +231,15 @@ function constraintDescription(constraint: StudentConstraint): string {
             {{ row.student.name }} 的{{ constraintDescription(row.constraint) }}里没有
             {{ row.direction === "FORCE_NEGATIVE" ? "负分" : "正分" }}座位，本轮可能降级排座。
           </span>
+        </div>
+
+        <div
+          v-if="exemptRows.length > 0"
+          class="rounded-md border border-emerald-300 bg-emerald-50 p-3 text-xs text-emerald-900"
+        >
+          <span class="font-medium">以下学生本轮豁免幸运度上下限：</span>
+          {{ exemptRows.map((row) => row.student?.name ?? row.constraint.studentId).join("、") }}
+          （设置了固定座位或分值区间；检查通过后仍会参与排座，只是不再强制落负分/正分座）。
         </div>
 
         <div class="overflow-x-auto rounded-md border">

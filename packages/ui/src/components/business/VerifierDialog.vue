@@ -126,10 +126,15 @@ async function onFile(files: FileList | null): Promise<void> {
   if (!file) return;
 
   fileName.value = file.name;
-  const raw = await readFileAsText(file);
 
-  text.value = raw;
-  await verifyInput(raw);
+  try {
+    const raw = await readFileAsText(file);
+
+    text.value = raw;
+    await verifyInput(raw);
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : "读取文件失败，请重试");
+  }
 }
 
 async function pasteFromClipboard(): Promise<void> {

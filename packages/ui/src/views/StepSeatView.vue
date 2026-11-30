@@ -151,7 +151,13 @@ function saveEndpoint(): void {
       <CardHeader class="flex-row items-center justify-between gap-2">
         <div class="grid gap-1">
           <CardTitle class="text-base">
-            {{ plan ? `第 ${plan.round} 轮座位预览` : "准备排座" }}
+            {{
+              plan
+                ? preview
+                  ? `第 ${plan.round} 轮座位预览`
+                  : `第 ${plan.round} 轮已确认`
+                : "准备排座"
+            }}
           </CardTitle>
           <CardDescription>
             在班 {{ activeStudents.length }} 人 · 可用座位 {{ availableSeatCount }} 个
