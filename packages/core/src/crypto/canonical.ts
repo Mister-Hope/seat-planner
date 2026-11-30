@@ -11,6 +11,8 @@ export interface CanonicalInput {
   plan: SeatingPlan;
   config: ClassConfig;
   board: ClassroomBoard;
+  /** 确认采纳的时刻；缺省用预览生成时间 */
+  timestampIso?: string | undefined;
 }
 
 /** 无空格、键名递归排序的稳定 JSON：同一份数据在任何环境序列化结果都一致 */
@@ -60,7 +62,8 @@ export function buildCanonicalPayload(input: CanonicalInput): CanonicalPayload {
     version: 1,
     className: config.name,
     round: plan.round,
-    timestampIso: plan.generatedAt,
+    // 预览时间与确认时间可能相差几分钟，凭证要记录「确认采纳」的时刻
+    timestampIso: input.timestampIso ?? plan.generatedAt,
     luckUpperLimit: config.luckUpperLimit,
     luckLowerLimit: config.luckLowerLimit,
     seats,

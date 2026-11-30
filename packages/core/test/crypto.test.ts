@@ -6,6 +6,7 @@ import {
   buildCanonicalPayload,
   buildSignatureMessage,
   computeProofHash,
+  issueCredential,
   issueLocalCredential,
   serializeCanonicalPayload,
   sha256Hex,
@@ -227,6 +228,45 @@ describe("worker Ed25519 签名校验", () => {
 
     expect(tamperedTime.ok).toBe(false);
     expect(tamperedTime.checks.find((check) => check.id === "signature")?.passed).toBe(false);
+  });
+
+  it("权威时间与排座时间相差过大时判失败（旧座位表重新签章）", async () => {
+    const { secretKey, publicKey } = await keygenAsync();
+    const backdatedPayload = buildCanonicalPayload({
+      plan: { ...plan, generatedAt: "2020-01-01T00:00:00.000Z" },
+      config,
+      board,
+    });
+    const proofHash = await computeProofHash(backdatedPayload);
+    const authorityTimeIso = "2026-03-01T08:00:00.000Z";
+    const message = new TextEncoder().encode(buildSignatureMessage(proofHash, authorityTimeIso));
+    const signature = etc.bytesToHex(await signAsync(message, secretKey));
+    const credential: SeatingCredential = {
+      payload: backdatedPayload,
+      proofHash,
+      shortCode: shortCodeFromHash(proofHash),
+      authorityTimeIso,
+      authority: "worker",
+      signature,
+    };
+    const result = await verifyCredential(credential, { publicKeyHex: etc.bytesToHex(publicKey) });
+
+    expect(result.ok).toBe(false);
+    expect(result.checks.find((check) => check.id === "time")?.passed).toBe(false);
+  });
+
+  it("客户端拒绝签名不匹配的 Worker 响应", async () => {
+    const fetcher = (() =>
+      Promise.resolve(
+        Response.json({
+          authorityTimeIso: payload.timestampIso,
+          signature: "00".repeat(64),
+        }),
+      )) as typeof fetch;
+
+    await expect(
+      issueCredential(payload, { endpoint: "https://example.com/sign", fetcher }),
+    ).rejects.toThrow(/签名校验失败/u);
   });
 
   it("声称权威签发却没有签名时判失败", async () => {

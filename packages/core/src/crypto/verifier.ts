@@ -11,6 +11,9 @@ import { computeProofHash, shortCodeFromHash, stableStringify } from "./canonica
 import { buildSignatureMessage } from "./credential.js";
 import { TIMESTAMP_PUBLIC_KEY_HEX } from "./keys.js";
 
+/** 权威时间与载荷排座时间允许的最大偏差：足够覆盖本机时钟偏差，又不容许「旧座位表重新签章」 */
+const AUTHORITY_TIME_TOLERANCE_MS = 10 * 60 * 1000;
+
 export interface VerificationCheck {
   id: string;
   label: string;
@@ -138,14 +141,24 @@ export async function verifyCredential(
     (credential.signature == null &&
       credential.authorityTimeIso === credential.payload.timestampIso);
 
+  // Worker 签的只是「hash + 权威时间」，所以必须把权威时间钉在载荷的排座时间附近：
+  // 否则拿一份旧座位表去重新签章，就能伪装成「刚刚排的座」。
+  const authoritySkewMs = Math.abs(
+    Date.parse(credential.authorityTimeIso) - Date.parse(credential.payload.timestampIso),
+  );
+  const authorityBound =
+    credential.authority !== "worker" || authoritySkewMs <= AUTHORITY_TIME_TOLERANCE_MS;
+
   checks.push(
     check(
       "time",
       "时间戳",
-      timeValid && localTimeConsistent,
+      timeValid && localTimeConsistent && authorityBound,
       credential.authority === "local"
         ? `本地时间签发：${credential.authorityTimeIso}（离线降级，无法证明权威 UTC）`
-        : `权威 UTC：${credential.authorityTimeIso}`,
+        : authorityBound
+          ? `权威 UTC：${credential.authorityTimeIso}（与排座时间相差 ${Math.round(authoritySkewMs / 1000)} 秒）`
+          : `权威时间与本轮排座时间相差 ${Math.round(authoritySkewMs / 60_000)} 分钟，超出容差，疑似旧结果重新签章`,
     ),
   );
 
