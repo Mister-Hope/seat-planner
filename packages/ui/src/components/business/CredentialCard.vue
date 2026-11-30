@@ -82,11 +82,12 @@ watch(
   { immediate: true },
 );
 
-/** 兜底文本的 60 秒清理定时器：组件卸载时必须清掉，否则会泄漏到下一个页面 */
+/** 兜底文本的 60 秒清理定时器与清理函数：卸载或再次复制时必须回收上一份 */
 let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
+let cleanupFallback: (() => void) | undefined; // oxlint-disable-line one-var -- 两个独立状态，合并反而难读
 
 onBeforeUnmount(() => {
-  if (fallbackTimer !== undefined) clearTimeout(fallbackTimer);
+  cleanupFallback?.();
 });
 
 async function copy(text: string, label: string): Promise<void> {
@@ -98,6 +99,9 @@ async function copy(text: string, label: string): Promise<void> {
       copied.value = "";
     }, 1500);
   } catch {
+    // 连续两次复制失败时，先回收上一份兜底文本，避免它的定时器/节点残留
+    cleanupFallback?.();
+
     // 剪贴板被浏览器策略或桌面权限挡住时，退化成「帮老师选中一段可复制的文本」
     const textarea = document.createElement("textarea");
 
@@ -128,7 +132,11 @@ async function copy(text: string, label: string): Promise<void> {
       }
 
       textarea.remove();
+
+      if (cleanupFallback === cleanup) cleanupFallback = undefined;
     };
+
+    cleanupFallback = cleanup;
 
     // 保留在页面里，等老师按 ⌘C 后再清理，否则选区会随节点一起消失
     textarea.addEventListener("copy", () => {

@@ -85,6 +85,45 @@ describe("凭证卡片复制兜底", () => {
     wrapper.unmount();
   });
 
+  it("连续两次复制失败只保留最新的兜底文本", async () => {
+    vi.useFakeTimers();
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: () => Promise.reject(new Error("denied")) },
+    });
+
+    const { wrapper } = mountInDialog();
+    const button = copyButton(wrapper);
+
+    (button!.element as HTMLElement).focus();
+    await button!.trigger("click");
+    await flushPromises();
+    await button!.trigger("click");
+    await flushPromises();
+
+    expect(document.querySelectorAll("textarea")).toHaveLength(1);
+    wrapper.unmount();
+  });
+
+  it("组件卸载时移除兜底文本", async () => {
+    vi.useFakeTimers();
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: () => Promise.reject(new Error("denied")) },
+    });
+
+    const { wrapper } = mountInDialog();
+    const button = copyButton(wrapper);
+
+    (button!.element as HTMLElement).focus();
+    await button!.trigger("click");
+    await flushPromises();
+
+    expect(document.querySelectorAll("textarea")).toHaveLength(1);
+    wrapper.unmount();
+    expect(document.querySelectorAll("textarea")).toHaveLength(0);
+  });
+
   it("60 秒兜底只在文本仍保持聚焦时移除并恢复焦点", async () => {
     vi.useFakeTimers();
     Object.defineProperty(navigator, "clipboard", {
