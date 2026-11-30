@@ -69,7 +69,7 @@ export function validateConfig(config: ClassConfig): PrecheckError[] {
  * 3. 每名学生的硬约束候选集是否为空；
  * 4. 二分图最大匹配是否可达人数——不可达时给出具体阻塞学生与座位数。
  *
- * 注意：幸运度「方向」不在这里判死。若正/负分座不足，允许降级并在结果页警告， 不能让老师因为资源不足完全卡死（README「容易理解」原则）。
+ * 注意：幸运度「方向」不在这里判死。若正/负分座不足，允许降级并在结果页警告， 不能让老师因为资源不足完全卡死（DESIGN.md「容易理解」原则）。
  */
 export function precheckSeating(input: PrecheckInput): PrecheckResult {
   const errors: PrecheckError[] = [...validateConfig(input.config)];
@@ -106,7 +106,7 @@ export function precheckSeating(input: PrecheckInput): PrecheckResult {
     fixedOwners.set(fixedSeatId, owners);
   }
 
-  // 固定座位从公共池移除：其他人的候选集不能再包含它（README「不参与他人随机」）
+  // 固定座位从公共池移除：其他人的候选集不能再包含它（DESIGN.md「不参与他人随机」）
   const reservedSeatIds = new Set(fixedOwners.keys());
 
   for (const [seatId, studentIds] of fixedOwners) {

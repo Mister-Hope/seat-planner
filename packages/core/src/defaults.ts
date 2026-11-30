@@ -15,7 +15,7 @@ export interface CreateDefaultClassOptions {
   now?: Date;
 }
 
-/** 首次启动自动创建的「默认班级」。 README 要求：不跳过配置，但第一步就要有一个可改名的默认班级，老师可以立刻开始导入名单。 */
+/** 首次启动自动创建的「默认班级」。 DESIGN.md 要求：不跳过配置，但第一步就要有一个可改名的默认班级，老师可以立刻开始导入名单。 */
 export function createDefaultClassState(options: CreateDefaultClassOptions = {}): ClassState {
   const now = (options.now ?? new Date()).toISOString();
 

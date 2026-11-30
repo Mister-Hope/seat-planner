@@ -29,7 +29,7 @@ export function stableStringify(value: unknown): string {
 }
 
 /**
- * 凭证载荷。数组顺序按 README 固定：
+ * 凭证载荷。数组顺序按 DESIGN.md 固定：
  *
  * - Seats 按 seatId 字典序
  * - Assignments 按 studentId 字典序（内部用于排序，studentId 本身不进入载荷）

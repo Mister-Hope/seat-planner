@@ -71,7 +71,8 @@ function isoText(value: unknown): value is string {
 /**
  * 载荷自洽：座位不重复、每条分配都指向本班座位、分值一致。
  *
- * 注意：学号是选填字段（README 允许不填），所以**不能拿 studentNo 当学生唯一键**—— 空学号或重复学号是合法数据，判重只看座位。空名单（0 名在班学生）同样允许签发与校验。
+ * 注意：学号是选填字段（DESIGN.md 允许不填），所以**不能拿 studentNo 当学生唯一键**—— 空学号或重复学号是合法数据，判重只看座位。空名单（0
+ * 名在班学生）同样允许签发与校验。
  */
 function checkPayloadIntegrity(payload: CanonicalPayload): VerificationCheck[] {
   const checks: VerificationCheck[] = [];

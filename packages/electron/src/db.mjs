@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
  * 为什么用 sql.js 而不是 better-sqlite3：本项目不引入需要本机编译的原生模块，pnpm 安装不需要 build toolchain， 打包也只带一个 wasm
  * 文件；数据量（一个班级几十人、几轮历史）用「读入内存、写入时整体导出」完全够用。
  *
- * 表结构与 README 的 SQLite 设计一致：classes / students / student_constraints / seating_sessions。
+ * 表结构与 DESIGN.md 的 SQLite 设计一致：classes / students / student_constraints / seating_sessions。
  * 所有写操作后立刻把内存库导出覆盖到磁盘，避免掉电丢数据。
  */
 import { createRequire } from "node:module";

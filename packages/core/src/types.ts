@@ -14,7 +14,7 @@ export function isSeatScore(value: unknown): value is SeatScore {
   return typeof value === "number" && (SEAT_SCORE_VALUES as readonly number[]).includes(value);
 }
 
-/** 教室最大规模：README 约定行、列各 1~20 */
+/** 教室最大规模：DESIGN.md 约定行、列各 1~20 */
 export const MAX_BOARD_SIZE = 20;
 
 export const DEFAULT_LUCK_UPPER_LIMIT = 4;

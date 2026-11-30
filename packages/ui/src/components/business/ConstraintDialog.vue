@@ -78,7 +78,7 @@ const selectedStudent = computed(() =>
   activeStudents.value.find((student) => student.id === targetStudentId.value),
 );
 
-/** 搜索框支持姓名/学号子串匹配（本仓没有引拼音库，见 README 的说明） */
+/** 搜索框支持姓名/学号子串匹配（本仓没有引拼音库，见 DESIGN.md 的说明） */
 const filteredStudents = computed(() => {
   const keyword = studentQuery.value.trim().toLowerCase();
 
