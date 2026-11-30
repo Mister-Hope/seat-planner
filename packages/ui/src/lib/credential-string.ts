@@ -21,9 +21,14 @@ export function encodeCredentialString(value: unknown): string {
   return btoa(bytesToBinary(chunks));
 }
 
+/** 单条凭证串的长度上限：40 人班级约 8 KB，64 KB 足够且能挡住误粘的巨型文本 */
+const MAX_CREDENTIAL_CHARS = 64 * 1024;
+
 /** 不是 Base64（或解出来不是 JSON）时返回 null，由调用方按普通 JSON 处理 */
 export function decodeCredentialString(input: string): string | null {
   const compact = input.trim().replaceAll(/\s/gu, "");
+
+  if (compact.length > MAX_CREDENTIAL_CHARS) return null;
 
   if (compact.length === 0 || compact.startsWith("{") || compact.startsWith("[")) return null;
 
