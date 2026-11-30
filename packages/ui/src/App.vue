@@ -18,7 +18,15 @@ import {
 } from "@/components/ui/stepper";
 import { useSeatStore } from "@/stores/seat";
 import type { Step } from "@/stores/seat";
-import { Armchair, History, LoaderCircle, ShieldCheck, Sparkles } from "@lucide/vue";
+import {
+  AlertTriangle,
+  Armchair,
+  History,
+  LoaderCircle,
+  PackageOpen,
+  ShieldCheck,
+  Sparkles,
+} from "@lucide/vue";
 
 // 四步视图按需加载：首屏只下载当前步骤，其余步骤在切换时再取（顺带把主包压到 500 kB 以下）
 const StepRosterView = defineAsyncComponent(() => import("@/views/StepRosterView.vue"));
@@ -27,7 +35,7 @@ const StepRulesView = defineAsyncComponent(() => import("@/views/StepRulesView.v
 const StepSeatView = defineAsyncComponent(() => import("@/views/StepSeatView.vue"));
 
 const store = useSeatStore();
-const { ready, step, classState } = storeToRefs(store);
+const { ready, step, classState, mutating, initError } = storeToRefs(store);
 
 const historyOpen = ref(false);
 const verifierOpen = ref(false);
@@ -40,12 +48,15 @@ const steps: { step: Step; title: string; hint: string }[] = [
 ];
 
 onMounted(async () => {
-  try {
-    await store.initialize();
-  } catch (cause) {
-    toast.error(cause instanceof Error ? cause.message : "初始化失败", { duration: 8000 });
-  }
+  await store.initialize();
+
+  if (initError.value) toast.error(initError.value, { duration: 8000 });
 });
+
+function importPackage(): void {
+  store.goToStep(1);
+  store.requestPackageImport();
+}
 </script>
 
 <template>
@@ -63,7 +74,11 @@ onMounted(async () => {
         </div>
 
         <div class="ml-auto flex flex-wrap items-center gap-2">
-          <ClassSwitcher v-if="ready" />
+          <ClassSwitcher v-if="ready" :disabled="mutating" />
+          <Button variant="outline" size="sm" :disabled="mutating" @click="importPackage">
+            <PackageOpen />
+            导入数据包
+          </Button>
           <Button variant="outline" size="sm" @click="historyOpen = true">
             <History />
             历史
@@ -77,13 +92,30 @@ onMounted(async () => {
     </header>
 
     <main class="mx-auto grid max-w-[1400px] gap-4 px-4 py-4">
-      <div v-if="!ready" class="grid place-items-center gap-2 py-24 text-sm text-muted-foreground">
+      <div
+        v-if="!ready && initError"
+        class="mx-auto grid max-w-lg place-items-center gap-3 rounded-xl border border-destructive/40 bg-background p-8 text-center"
+      >
+        <AlertTriangle class="size-6 text-destructive" />
+        <p class="text-sm font-medium">初始化本地数据失败</p>
+        <p class="text-xs text-muted-foreground">{{ initError }}</p>
+        <Button size="sm" variant="outline" @click="store.initialize()">重试</Button>
+      </div>
+
+      <div
+        v-else-if="!ready"
+        class="grid place-items-center gap-2 py-24 text-sm text-muted-foreground"
+      >
         <LoaderCircle class="size-6 animate-spin" />
         正在初始化本地数据…
       </div>
 
       <template v-else-if="classState">
-        <Stepper :model-value="step" class="rounded-xl border bg-background p-2 sm:p-3">
+        <Stepper
+          :model-value="step"
+          class="rounded-xl border bg-background p-2 sm:p-3"
+          :class="mutating ? 'pointer-events-none opacity-60' : ''"
+        >
           <StepperItem v-for="item in steps" :key="item.step" :step="item.step" class="flex-1">
             <StepperTrigger
               class="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-muted"

@@ -35,20 +35,33 @@ const { classState, activeStudents, luckPreview, constraintByStudent } = storeTo
 const dialogOpen = ref(false);
 const dialogStudentId = ref<string | undefined>();
 
+async function applyLimits(nextUpper: number, nextLower: number): Promise<void> {
+  try {
+    await store.setLuckLimits(nextUpper, nextLower);
+  } catch (cause) {
+    // 输入框允许中途是空串/半截数字，校验失败时保留旧值并提示，不落盘非法配置
+    toast.error(cause instanceof Error ? cause.message : "容忍度不合法");
+  }
+}
+
 const upper = computed({
   get: () => classState.value?.config.luckUpperLimit ?? 4,
   set: (value: number) => {
+    if (!Number.isFinite(value)) return;
+
     const lower = classState.value?.config.luckLowerLimit ?? -4;
 
-    void store.setLuckLimits(value, lower);
+    void applyLimits(value, lower);
   },
 });
 const lower = computed({
   get: () => classState.value?.config.luckLowerLimit ?? -4,
   set: (value: number) => {
+    if (!Number.isFinite(value)) return;
+
     const currentUpper = classState.value?.config.luckUpperLimit ?? 4;
 
-    void store.setLuckLimits(currentUpper, value);
+    void applyLimits(currentUpper, value);
   },
 });
 

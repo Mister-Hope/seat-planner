@@ -3,6 +3,16 @@ import { storeToRefs } from "pinia";
 import { computed, ref, watch } from "vue";
 import { toast } from "vue-sonner";
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -45,6 +55,7 @@ const scoreMax = ref("");
 const ignoreScoreInCum = ref(false);
 const error = ref("");
 const busy = ref(false);
+const removeOpen = ref(false);
 
 const seats = computed(() => (classState.value ? listSeats(classState.value.board) : []));
 
@@ -91,6 +102,11 @@ function numberOrNull(value: string): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+/** 行/列号必须落在当前教室范围内（HTML 的 min/max 拦不住手输） */
+function outOfBounds(value: number | null, max: number): boolean {
+  return value != null && (!Number.isInteger(value) || value < 1 || value > max);
+}
+
 function scoreOrNull(value: string): number | null {
   const parsed = numberOrNull(value);
 
@@ -129,6 +145,19 @@ async function submit(): Promise<void> {
     return;
   }
 
+  const rows = classState.value?.config.rows ?? 0;
+  const cols = classState.value?.config.cols ?? 0;
+
+  if (outOfBounds(rowMinValue, rows) || outOfBounds(rowMaxValue, rows)) {
+    error.value = `行号需在 1~${rows} 之间`;
+    return;
+  }
+
+  if (outOfBounds(colMinValue, cols) || outOfBounds(colMaxValue, cols)) {
+    error.value = `列号需在 1~${cols} 之间`;
+    return;
+  }
+
   const mode: StudentConstraint["mode"] = fixedSeatId.value ? "fixed" : "range";
 
   busy.value = true;
@@ -161,6 +190,7 @@ async function remove(): Promise<void> {
   if (!targetStudentId.value) return;
 
   await store.removeConstraint(targetStudentId.value);
+  removeOpen.value = false;
   toast.success("已移除限制");
   emit("saved");
   emit("update:open", false);
@@ -288,13 +318,33 @@ async function remove(): Promise<void> {
           v-if="currentConstraint"
           variant="outline"
           class="mr-auto text-destructive"
-          @click="remove"
+          @click="removeOpen = true"
         >
           移除限制
         </Button>
         <Button variant="outline" @click="emit('update:open', false)">取消</Button>
         <Button :disabled="busy" @click="submit">保存</Button>
       </DialogFooter>
+
+      <AlertDialog v-model:open="removeOpen">
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>移除该学生的个性化限制？</AlertDialogTitle>
+            <AlertDialogDescription>
+              移除后该生本轮重新受幸运度上下限约束，固定座位和分值区间也会一并失效。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction
+              class="bg-destructive text-white hover:bg-destructive/90"
+              @click="remove"
+            >
+              确认移除
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </DialogContent>
   </Dialog>
 </template>

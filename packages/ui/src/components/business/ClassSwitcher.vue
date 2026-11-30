@@ -33,6 +33,8 @@ import {
 import { useSeatStore } from "@/stores/seat";
 import { Pencil, Plus, Trash2 } from "@lucide/vue";
 
+const props = withDefaults(defineProps<{ disabled?: boolean }>(), { disabled: false });
+
 const store = useSeatStore();
 const { classes, classState } = storeToRefs(store);
 
@@ -94,7 +96,7 @@ async function submitDelete(): Promise<void> {
 
 <template>
   <div class="flex flex-wrap items-center gap-2">
-    <Select :model-value="activeId" @update:model-value="selectClass">
+    <Select :model-value="activeId" :disabled="props.disabled" @update:model-value="selectClass">
       <SelectTrigger class="w-52" aria-label="切换班级">
         <SelectValue placeholder="选择班级" />
       </SelectTrigger>
@@ -105,13 +107,31 @@ async function submitDelete(): Promise<void> {
       </SelectContent>
     </Select>
 
-    <Button variant="outline" size="icon" aria-label="新建班级" @click="openCreate">
+    <Button
+      variant="outline"
+      size="icon"
+      aria-label="新建班级"
+      :disabled="props.disabled"
+      @click="openCreate"
+    >
       <Plus />
     </Button>
-    <Button variant="outline" size="icon" aria-label="重命名班级" @click="openRename">
+    <Button
+      variant="outline"
+      size="icon"
+      aria-label="重命名班级"
+      :disabled="props.disabled"
+      @click="openRename"
+    >
       <Pencil />
     </Button>
-    <Button variant="outline" size="icon" aria-label="删除班级" @click="deleteOpen = true">
+    <Button
+      variant="outline"
+      size="icon"
+      aria-label="删除班级"
+      :disabled="props.disabled"
+      @click="deleteOpen = true"
+    >
       <Trash2 />
     </Button>
 
