@@ -570,6 +570,9 @@ export const useSeatStore = defineStore("seat", () => {
           plan: {
             ...lastRound.plan,
             classId: source.config.id,
+            // 旧版本导出的 plan 没有 className：用凭证里签发时的班级名回填，
+            // 这样副本改名后仍能通过校验（否则旧包复制一份就再也验不过了）
+            className: lastRound.plan.className ?? lastRound.credential.payload.className,
             assignments: lastRound.plan.assignments.map((assignment) => ({
               ...assignment,
               studentId: idMap.get(assignment.studentId) ?? assignment.studentId,
