@@ -1,5 +1,5 @@
 import { createPinia, setActivePinia } from "pinia";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 
 import type { SessionRecord } from "@/adapters/types";
@@ -81,7 +81,12 @@ describe("个性化限制对话框", () => {
   beforeEach(() => {
     memory.classes.clear();
     memory.sessions.clear();
+    document.body.innerHTML = "";
     setActivePinia(createPinia());
+  });
+
+  afterEach(() => {
+    document.body.innerHTML = "";
   });
 
   it("新增模式下选中学生后不会被重置，保存成功", async () => {
@@ -127,6 +132,58 @@ describe("个性化限制对话框", () => {
     expect(store.classState?.constraints[0]).toMatchObject({
       studentId: student!.id,
       reason: "视力矫正",
+    });
+  });
+
+  it("行/列区间输入数字后可以保存（number 输入不会让解析崩溃）", async () => {
+    const store = useSeatStore();
+    await store.initialize();
+    await store.importStudents(
+      [{ studentNo: "1002", name: "李四", gender: "女", note: "", cumulativeScore: 0 }],
+      "replace",
+      "studentNo",
+    );
+    const [student] = store.activeStudents;
+
+    mount(ConstraintDialog, { props: { open: true }, attachTo: document.body });
+    await nextTick();
+
+    const studentSelect = document.querySelector<HTMLSelectElement>("select");
+
+    studentSelect!.value = student!.id;
+    studentSelect!.dispatchEvent(new Event("change"));
+    await nextTick();
+
+    const rowInputs = [...document.querySelectorAll<HTMLInputElement>('input[type="number"]')];
+
+    // 0:行起 1:行止 2:列起 3:列止
+    const [rowStart, rowEnd, colStart, colEnd] = rowInputs;
+
+    for (const [input, value] of [
+      [rowStart, "1"],
+      [rowEnd, "2"],
+      [colStart, "1"],
+      [colEnd, "3"],
+    ] as const) {
+      input!.value = value;
+      input!.dispatchEvent(new Event("input"));
+    }
+
+    await nextTick();
+
+    const saveButton = [...document.querySelectorAll("button")].find((item) =>
+      item.textContent?.includes("保存"),
+    );
+
+    saveButton!.click();
+    await vi.waitFor(() => expect(store.classState?.constraints.length).toBe(1));
+
+    expect(store.classState?.constraints[0]).toMatchObject({
+      studentId: student!.id,
+      rowMin: 1,
+      rowMax: 2,
+      colMin: 1,
+      colMax: 3,
     });
   });
 });

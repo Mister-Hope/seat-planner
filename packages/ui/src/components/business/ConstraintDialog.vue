@@ -122,10 +122,13 @@ watch(targetStudentId, (studentId) => {
   if (props.open) loadFields(studentId);
 });
 
-function numberOrNull(value: string): number | null {
-  if (value.trim().length === 0) return null;
+/** Type="number" 的 v-model 会直接给出 number，所以这里必须同时接受字符串 */
+function numberOrNull(value: string | number | null | undefined): number | null {
+  const text = String(value ?? "").trim();
 
-  const parsed = Number(value);
+  if (text.length === 0) return null;
+
+  const parsed = Number(text);
 
   return Number.isFinite(parsed) ? parsed : null;
 }
@@ -135,7 +138,7 @@ function outOfBounds(value: number | null, max: number): boolean {
   return value != null && (!Number.isInteger(value) || value < 1 || value > max);
 }
 
-function scoreOrNull(value: string): number | null {
+function scoreOrNull(value: string | number | null | undefined): number | null {
   const parsed = numberOrNull(value);
 
   return parsed != null && (SEAT_SCORE_VALUES as readonly number[]).includes(parsed)

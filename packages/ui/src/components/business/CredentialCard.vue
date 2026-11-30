@@ -25,7 +25,27 @@ async function copy(text: string, label: string): Promise<void> {
       copied.value = "";
     }, 1500);
   } catch {
-    toast.error("复制失败，请手动选择文本复制");
+    // 剪贴板被浏览器策略或桌面权限挡住时，退化成「帮老师选中一段可复制的文本」
+    const textarea = document.createElement("textarea");
+
+    textarea.value = text;
+    textarea.setAttribute("readonly", "");
+    textarea.style.position = "fixed";
+    textarea.style.opacity = "0";
+    // 保留在页面里，等老师按 ⌘C 后再清理，否则选区会随节点一起消失
+    textarea.addEventListener("copy", () => setTimeout(() => textarea.remove(), 0));
+    document.body.append(textarea);
+    textarea.select();
+
+    const selected = document.activeElement === textarea;
+
+    setTimeout(() => textarea.remove(), 60_000);
+
+    toast.error(
+      selected
+        ? `无法写入剪贴板，已选中${label}，请按 ⌘C / Ctrl+C 复制`
+        : "复制失败，请手动选择文本复制",
+    );
   }
 }
 </script>

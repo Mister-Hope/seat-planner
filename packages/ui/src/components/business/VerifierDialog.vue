@@ -119,7 +119,7 @@ async function verifyInput(raw: string): Promise<void> {
 
 async function verifyText(): Promise<void> {
   if (text.value.trim().length === 0) {
-    toast.error("请粘贴凭证 JSON 或导入 .seatpkg");
+    toast.error("请粘贴 Base64 凭证串 / 凭证 JSON，或导入 .seatpkg");
     return;
   }
 
@@ -164,7 +164,7 @@ async function pasteFromClipboard(): Promise<void> {
           校验排座凭证
         </DialogTitle>
         <DialogDescription>
-          粘贴凭证 JSON 或导入 .seatpkg / .json。校验会重算 SHA-256、检查 Ed25519
+          粘贴 Base64 凭证串 / 凭证 JSON，或导入 .seatpkg / .json。校验会重算 SHA-256、检查 Ed25519
           签名、时间戳与棋盘一致性。
         </DialogDescription>
       </DialogHeader>
