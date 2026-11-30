@@ -510,6 +510,9 @@ export const useSeatStore = defineStore("seat", () => {
 
   /** 数据包里的班级快照：优先用最新一轮的快照，保证导出的棋盘/名单与凭证一致 */
   function exportPackage(): string {
+    // 落盘期间导出的数据包会与正在写入的本轮结果错位
+    assertNotMutating();
+
     const latest = latestSession.value;
 
     // 旧版本历史没有布局快照：用它导出会拼出「当前棋盘 + 旧轮次凭证」的不一致数据包
