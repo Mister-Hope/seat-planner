@@ -1,0 +1,58 @@
+# Electron 打包配置（packages/electron）
+#
+# - web-dist/：由 scripts/prepare-web.mjs 从 packages/ui/dist 同步，作为 resources/web 进包；
+# - release/：产物目录（dmg / exe）；
+# - 不签名：CSC_IDENTITY_AUTO_DISCOVERY=false（在 scripts/build.mjs 里设置），
+#   mac 里显式 identity: null。
+appId: cn.misterhoper.seat-planner
+productName: 公平排座
+copyright: seat-planner
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - src/**/*
+  - package.json
+  - node_modules/sql.js/dist/sql-wasm.wasm
+  - "!**/*.map"
+
+extraResources:
+  - from: web-dist
+    to: web
+    filter:
+      - "**/*"
+
+asar: true
+asarUnpack:
+  - node_modules/sql.js/dist/sql-wasm.wasm
+
+mac:
+  category: public.app-category.education
+  identity: null
+  target:
+    - target: dmg
+      arch:
+        - arm64
+    - target: zip
+      arch:
+        - arm64
+  artifactName: seat-planner-${version}-mac-arm64.${ext}
+
+dmg:
+  title: 公平排座 ${version}
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: seat-planner-${version}-win-x64.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  shortcutName: 公平排座

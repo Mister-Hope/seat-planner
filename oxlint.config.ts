@@ -129,6 +129,9 @@ const oxlintConfig: OxlintConfig = defineHopeConfig(
     files: ["packages/electron/**/*.mjs"],
     rules: {
       "jsdoc/check-tag-names": "off",
+      // 桌面包的方法注释只标类型不写散文描述，否则 sql.js 的行结构要重复解释一遍
+      "jsdoc/require-param-description": "off",
+      "jsdoc/require-returns-description": "off",
     },
   },
 );
