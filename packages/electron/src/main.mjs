@@ -1,9 +1,9 @@
 /**
  * 「公平排座」桌面版主进程。
  *
- * 为什么不用 `file://` 直接 loadFile：Chromium 把 `file://` 当成不透明来源，Vite 产物里的 ES module Web Worker
- * 会被拦（`Failed to construct 'Worker'`）。这里注册特权自定义协议 `app://bundle/…`，用 `protocol.handle` 从磁盘读文件，让页面与
- * worker 都跑在同一个安全来源下。
+ * 为什么不用 `file://` 直接 loadFile：Chromium 把 `file://` 当成不透明来源，Vite 产物里的 ES module 脚本、fetch 与 CSP
+ * 都会受限。这里注册特权自定义协议 `app://bundle/…`，用 `protocol.handle` 从磁盘读文件，让页面跑在一个 标准、安全、可配置 CSP 的来源下（同时支持以后按需加
+ * Worker）。
  *
  * 数据落在 `userData/seat-planner.sqlite`（sql.js 数据库文件），历史轮次由 seating_sessions 归档。
  */
