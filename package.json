@@ -1,6 +1,6 @@
 {
   "name": "seat-planner",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "公平排座系统：核心算法包 + Web 应用 + Electron 桌面端 + 可选时间戳签章 Worker",
   "license": "LicenseRef-Proprietary-NonCommercial",

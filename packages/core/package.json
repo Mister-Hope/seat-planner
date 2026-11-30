@@ -1,6 +1,6 @@
 {
   "name": "@seat/core",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "公平排座算法内核：类型、约束预检、最小费用最大流求解、Excel 智能导入/导出、凭证规范化与 Ed25519 校验",
   "files": [
