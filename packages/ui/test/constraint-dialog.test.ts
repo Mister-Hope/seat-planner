@@ -77,6 +77,60 @@ vi.mock("@/adapters", () => ({ createStorageAdapter: () => memory.adapter }));
 const { default: ConstraintDialog } = await import("@/components/business/ConstraintDialog.vue");
 const { useSeatStore } = await import("@/stores/seat");
 
+async function setupClass(
+  name: string,
+  studentNo: string,
+): Promise<ReturnType<typeof useSeatStore>> {
+  const store = useSeatStore();
+
+  await store.initialize();
+  await store.importStudents(
+    [{ studentNo, name, gender: "", note: "", cumulativeScore: 0 }],
+    "replace",
+    "studentNo",
+  );
+
+  return store;
+}
+
+function saveButton(): HTMLButtonElement {
+  const button = [...document.querySelectorAll("button")].find((item) =>
+    item.textContent?.includes("保存"),
+  );
+
+  expect(button).toBeDefined();
+
+  return button!;
+}
+
+async function pickFixedSeat(seatId: string): Promise<void> {
+  const select = document.querySelector<HTMLSelectElement>("select");
+
+  expect(select).not.toBeNull();
+  select!.value = seatId;
+  select!.dispatchEvent(new Event("change"));
+  await nextTick();
+}
+
+async function setNumberInput(index: number, value: string): Promise<void> {
+  const inputs = [...document.querySelectorAll<HTMLInputElement>('input[type="number"]')];
+
+  expect(inputs[index]).toBeDefined();
+  inputs[index]!.value = value;
+  inputs[index]!.dispatchEvent(new Event("input"));
+  await nextTick();
+}
+
+/** 分值区间下拉：selects 依次是固定座位、分值低、分值高 */
+async function pickScoreRange(scoreMin: string): Promise<void> {
+  const selects = [...document.querySelectorAll<HTMLSelectElement>("select")];
+
+  expect(selects[1]).toBeDefined();
+  selects[1]!.value = scoreMin;
+  selects[1]!.dispatchEvent(new Event("change"));
+  await nextTick();
+}
+
 /** 学生选择器是搜索式 Popover：先点触发器，再点列表里的学生 */
 async function chooseStudent(name: string): Promise<void> {
   const trigger = [...document.querySelectorAll("button")].find((item) =>
@@ -117,7 +171,8 @@ describe("个性化限制对话框", () => {
 
     expect(student).toBeDefined();
 
-    mount(ConstraintDialog, { props: { open: true }, attachTo: document.body });
+    const wrapper = mount(ConstraintDialog, { props: { open: true }, attachTo: document.body });
+
     await nextTick();
 
     // Dialog 内容被 Teleport 到 body，只能从 document 里找
@@ -145,6 +200,7 @@ describe("个性化限制对话框", () => {
       studentId: student!.id,
       reason: "视力矫正",
     });
+    wrapper.unmount();
   });
 
   it("行/列区间输入数字后可以保存（number 输入不会让解析崩溃）", async () => {
@@ -157,9 +213,9 @@ describe("个性化限制对话框", () => {
     );
     const [student] = store.activeStudents;
 
-    mount(ConstraintDialog, { props: { open: true }, attachTo: document.body });
-    await nextTick();
+    const wrapper = mount(ConstraintDialog, { props: { open: true }, attachTo: document.body });
 
+    await nextTick();
     await chooseStudent("李四");
 
     const rowInputs = [...document.querySelectorAll<HTMLInputElement>('input[type="number"]')];
@@ -193,44 +249,96 @@ describe("个性化限制对话框", () => {
       colMin: 1,
       colMax: 3,
     });
+    wrapper.unmount();
   });
 
-  it("固定座位落在行/列区间外时直接提示，不保存", async () => {
-    const store = useSeatStore();
-    await store.initialize();
-    await store.importStudents(
-      [{ studentNo: "1003", name: "王五", gender: "男", note: "", cumulativeScore: 0 }],
-      "replace",
-      "studentNo",
-    );
+  it("固定座位与行区间冲突时直接提示，不保存", async () => {
+    const store = await setupClass("王五", "1003");
+    const wrapper = mount(ConstraintDialog, {
+      props: { open: true },
+      attachTo: document.body,
+    });
 
-    mount(ConstraintDialog, { props: { open: true }, attachTo: document.body });
     await nextTick();
-
     await chooseStudent("王五");
+    await pickFixedSeat("r1c1");
+    await setNumberInput(0, "3");
 
-    // 只剩一个 select：固定座位
-    const select = document.querySelector<HTMLSelectElement>("select");
-
-    expect(select).not.toBeNull();
-    select!.value = "r1c1";
-    select!.dispatchEvent(new Event("change"));
+    saveButton().click();
     await nextTick();
 
-    const rowInputs = [...document.querySelectorAll<HTMLInputElement>('input[type="number"]')];
-
-    rowInputs[0]!.value = "3";
-    rowInputs[0]!.dispatchEvent(new Event("input"));
-    await nextTick();
-
-    const saveButton = [...document.querySelectorAll("button")].find((item) =>
-      item.textContent?.includes("保存"),
-    );
-
-    saveButton!.click();
-    await nextTick();
-
-    expect(document.body.textContent).toContain("固定座位不在所设的行/列区间内");
+    expect(document.body.textContent).toContain("固定座位与行/列/分值区间冲突");
     expect(store.classState?.constraints).toHaveLength(0);
+    wrapper.unmount();
+  });
+
+  it("固定座位与列区间冲突时直接提示，不保存", async () => {
+    const store = await setupClass("赵六", "1004");
+    const wrapper = mount(ConstraintDialog, {
+      props: { open: true },
+      attachTo: document.body,
+    });
+
+    await nextTick();
+    await chooseStudent("赵六");
+    await pickFixedSeat("r1c1");
+    // 2:列起 3:列止
+    await setNumberInput(2, "2");
+
+    saveButton().click();
+    await nextTick();
+
+    expect(document.body.textContent).toContain("固定座位与行/列/分值区间冲突");
+    expect(store.classState?.constraints).toHaveLength(0);
+    wrapper.unmount();
+  });
+
+  it("固定座位与分值区间冲突时直接提示，不保存", async () => {
+    const store = await setupClass("钱七", "1005");
+
+    // r1c1 默认 0 分，要求 +1 分以上就没有候选座位
+    const wrapper = mount(ConstraintDialog, {
+      props: { open: true },
+      attachTo: document.body,
+    });
+
+    await nextTick();
+    await chooseStudent("钱七");
+    await pickFixedSeat("r1c1");
+    await pickScoreRange("1");
+
+    saveButton().click();
+    await nextTick();
+
+    expect(document.body.textContent).toContain("固定座位与行/列/分值区间冲突");
+    expect(store.classState?.constraints).toHaveLength(0);
+    wrapper.unmount();
+  });
+
+  it("固定座位已被改成过道时提示重新选择", async () => {
+    const store = await setupClass("孙八", "1006");
+
+    // 先把 r1c1 改成过道，再让对话框选它（模拟老师在别的标签页改了棋盘）
+    const state = store.classState!;
+    const cell = state.board.cells.find((item) => item.row === 1 && item.col === 1);
+
+    cell!.isSeat = false;
+
+    const wrapper = mount(ConstraintDialog, { props: { open: true }, attachTo: document.body });
+
+    await nextTick();
+    await chooseStudent("孙八");
+    await pickFixedSeat("r1c2");
+    // 选完后把选中的格子也改成过道，模拟保存前棋盘被改
+    const fixed = state.board.cells.find((item) => item.row === 1 && item.col === 2);
+
+    fixed!.isSeat = false;
+
+    saveButton().click();
+    await nextTick();
+
+    expect(document.body.textContent).toContain("固定座位已不可用");
+    expect(store.classState?.constraints).toHaveLength(0);
+    wrapper.unmount();
   });
 });

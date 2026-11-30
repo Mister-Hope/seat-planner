@@ -352,7 +352,7 @@ function constraintDescription(constraint: StudentConstraint): string {
           </div>
           <div class="overflow-x-auto">
             <BoardGrid
-              class="min-w-[560px]"
+              class="min-w-[720px]"
               :board="classState.board"
               :highlighted-seat-ids="previewSeatIds"
             />

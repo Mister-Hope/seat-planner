@@ -157,7 +157,7 @@ async function pasteFromClipboard(): Promise<void> {
 
 <template>
   <Dialog :open="props.open" @update:open="emit('update:open', $event)">
-    <DialogContent class="max-w-3xl">
+    <DialogContent class="sm:max-w-3xl">
       <DialogHeader>
         <DialogTitle class="flex items-center gap-2">
           <ShieldCheck class="size-4" />

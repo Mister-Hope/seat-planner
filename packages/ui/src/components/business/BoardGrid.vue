@@ -25,6 +25,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   cellDown: [cell: SeatCell, event: MouseEvent];
   cellEnter: [cell: SeatCell, event: MouseEvent];
+  /** 点选（区别于按下：滚动/拖拽不会触发，适合在可滚动容器里选座位） */
+  cellClick: [cell: SeatCell, event: MouseEvent];
 }>();
 
 const gridStyle = computed(() => ({
@@ -50,6 +52,12 @@ function onEnter(cell: SeatCell, event: MouseEvent): void {
   if (props.interactive !== true) return;
 
   emit("cellEnter", cell, event);
+}
+
+function onClick(cell: SeatCell, event: MouseEvent): void {
+  if (props.interactive !== true) return;
+
+  emit("cellClick", cell, event);
 }
 </script>
 
@@ -78,6 +86,7 @@ function onEnter(cell: SeatCell, event: MouseEvent): void {
         ]"
         @pointerdown="onDown(cell, $event)"
         @pointerenter="onEnter(cell, $event)"
+        @click="onClick(cell, $event)"
       >
         <template v-if="cell.isSeat">
           <template v-if="assignmentAt(cell)">

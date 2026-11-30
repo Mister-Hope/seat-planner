@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import QRCode from "qrcode";
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { toast } from "vue-sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -48,6 +48,13 @@ watch(
   { immediate: true },
 );
 
+/** 兜底文本的 60 秒清理定时器：组件卸载时必须清掉，否则会泄漏到下一个页面 */
+let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
+
+onBeforeUnmount(() => {
+  if (fallbackTimer !== undefined) clearTimeout(fallbackTimer);
+});
+
 async function copy(text: string, label: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(text);
@@ -80,10 +87,12 @@ async function copy(text: string, label: string): Promise<void> {
     const restoreFocus = (): void => {
       if (previousFocus?.isConnected === true) previousFocus.focus();
     };
-    let timeoutId: ReturnType<typeof setTimeout> | undefined;
-
     const cleanup = (): void => {
-      if (timeoutId !== undefined) clearTimeout(timeoutId);
+      if (fallbackTimer !== undefined) {
+        clearTimeout(fallbackTimer);
+        fallbackTimer = undefined;
+      }
+
       textarea.remove();
     };
 
@@ -94,7 +103,7 @@ async function copy(text: string, label: string): Promise<void> {
         restoreFocus();
       }, 0);
     });
-    timeoutId = setTimeout(() => {
+    fallbackTimer = setTimeout(() => {
       // 60 秒兜底：只有还停在兜底文本上时才抢回焦点，避免打断老师正在输入
       const shouldRestore = textarea.isConnected && document.activeElement === textarea;
 

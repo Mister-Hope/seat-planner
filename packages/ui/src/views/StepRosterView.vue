@@ -326,7 +326,7 @@ function setMapping(field: ImportField, value: string): void {
     </Card>
 
     <Dialog v-model:open="importOpen">
-      <DialogContent class="max-w-4xl">
+      <DialogContent class="sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle>确认导入</DialogTitle>
           <DialogDescription>

@@ -5,6 +5,16 @@ import { encodeCredentialString } from "@/lib/credential-string";
 import type { SeatingCredential } from "@seat/core";
 import { flushPromises, mount } from "@vue/test-utils";
 
+// toast 自己会挂定时器，会干扰「兜底文本 60 秒定时器是否清掉」的计数
+// oxlint-disable-next-line vitest/prefer-import-in-mock -- 只是屏蔽 toast 的副作用，不需要引用
+vi.mock("vue-sonner", () => ({
+  toast: {
+    error: vi.fn<(message: string) => void>(),
+    info: vi.fn<(message: string) => void>(),
+    success: vi.fn<(message: string) => void>(),
+  },
+}));
+
 const credential: SeatingCredential = {
   payload: {
     version: 2,
@@ -143,12 +153,15 @@ describe("凭证卡片复制兜底", () => {
     await flushPromises();
 
     const textarea = document.querySelector("textarea");
+    // reka-ui 自己也会挂焦点定时器，只能盯着「我们清掉了自己的 60 秒兜底」这一个动作
+    const clearTimeoutSpy = vi.spyOn(globalThis, "clearTimeout");
 
     textarea!.dispatchEvent(new Event("copy"));
     await vi.advanceTimersByTimeAsync(0);
 
     expect(document.querySelector("textarea")).toBeNull();
     expect(document.activeElement).toBe(button!.element);
+    expect(clearTimeoutSpy).toHaveBeenCalledTimes(1);
 
     // copy 时已 clearTimeout，60 秒后不会再抢一次焦点
     document.body.append(Object.assign(document.createElement("input"), { id: "later" }));

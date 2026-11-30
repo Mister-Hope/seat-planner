@@ -31,7 +31,7 @@ import { formatScore } from "@/lib/format";
 import { useSeatStore } from "@/stores/seat";
 import { ChevronsUpDown, Info } from "@lucide/vue";
 import type { SeatCell, StudentConstraint } from "@seat/core";
-import { SEAT_SCORE_VALUES, listSeats } from "@seat/core";
+import { SEAT_SCORE_VALUES, candidateSeatsForConstraint, listSeats } from "@seat/core";
 
 import BoardGrid from "./BoardGrid.vue";
 
@@ -226,18 +226,39 @@ async function submit(): Promise<void> {
     return;
   }
 
-  // 固定座位必须落在所设的行/列区间里，否则该生一个候选座位都没有，等预检报错就太晚了
-  const fixed = seats.value.find((seat) => `r${seat.row}c${seat.col}` === fixedSeatId.value);
+  const board = classState.value?.board;
 
-  if (
-    fixed &&
-    ((rowMinValue != null && fixed.row < rowMinValue) ||
-      (rowMaxValue != null && fixed.row > rowMaxValue) ||
-      (colMinValue != null && fixed.col < colMinValue) ||
-      (colMaxValue != null && fixed.col > colMaxValue))
-  ) {
-    error.value = "固定座位不在所设的行/列区间内，该生将没有可选座位";
-    return;
+  if (fixedSeatId.value && board) {
+    // 固定座位可能已被改成过道或删掉，先于预检拦住，避免第 4 步才报 FIXED_SEAT_INVALID
+    const fixed = seats.value.find((seat) => `r${seat.row}c${seat.col}` === fixedSeatId.value);
+
+    if (!fixed) {
+      error.value = "所选固定座位已不可用（可能被改成了过道），请重新选择";
+      return;
+    }
+
+    // 行/列/分值区间与固定座位必须至少交出一个候选座位，否则老师保存后必然排座失败
+    const candidates = candidateSeatsForConstraint(
+      {
+        studentId: targetStudentId.value,
+        reason: reason.value.trim(),
+        mode: "fixed",
+        fixedSeatId: fixedSeatId.value,
+        rowMin: rowMinValue,
+        rowMax: rowMaxValue,
+        colMin: colMinValue,
+        colMax: colMaxValue,
+        scoreMin: scoreMinValue,
+        scoreMax: scoreMaxValue,
+        ignoreScoreInCum: ignoreScoreInCum.value,
+      },
+      board,
+    );
+
+    if (candidates.length === 0) {
+      error.value = "固定座位与行/列/分值区间冲突，该生将没有可选座位";
+      return;
+    }
   }
 
   const mode: StudentConstraint["mode"] = fixedSeatId.value ? "fixed" : "range";
@@ -284,7 +305,7 @@ async function remove(): Promise<void> {
 
 <template>
   <Dialog :open="open" @update:open="emit('update:open', $event)">
-    <DialogContent class="max-w-xl">
+    <DialogContent class="sm:max-w-xl">
       <DialogHeader>
         <DialogTitle>个性化限制</DialogTitle>
         <DialogDescription>
@@ -369,11 +390,10 @@ async function remove(): Promise<void> {
             class="max-h-80 overflow-auto rounded-md border p-2"
           >
             <BoardGrid
-              class="min-w-[560px]"
               :board="classState.board"
               :selected-seat-id="fixedSeatId"
               interactive
-              @cell-down="pickSeat"
+              @cell-click="pickSeat"
             />
           </div>
           <p class="text-xs text-muted-foreground">
