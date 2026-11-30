@@ -12,7 +12,8 @@ const APP_DIR = path.resolve(import.meta.dirname, "..");
 const log = (message) => process.stdout.write(`${message}\n`);
 
 const argv = process.argv.slice(2);
-const [platform] = argv;
+// 同时接受 `mac` 和 `--mac`（package.json 的 build:mac / build:win 走后者）
+const [platform = ""] = argv.map((arg) => arg.replace(/^--/u, ""));
 const OWN_FLAGS = new Set(["--version", "--target"]);
 
 function optionValue(name) {
