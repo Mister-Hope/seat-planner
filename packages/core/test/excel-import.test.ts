@@ -18,6 +18,14 @@ function workbookArray(rows: unknown[][]): ArrayBuffer {
 }
 
 describe("excel 智能导入", () => {
+  it("只有「序号」列时不当作学号，并提示回退按姓名匹配", () => {
+    const csv = "序号,姓名\n1,张三\n2,李四\n";
+    const parsed = analyzeStudentWorkbook(new TextEncoder().encode(csv));
+
+    expect(parsed.mapping.studentNo).toBeNull();
+    expect(parsed.warnings.join("")).toContain("未识别到学号列");
+  });
+
   it("单列名单跳过标题行，把「姓名」当表头", () => {
     const csv = "学生名单\n姓名\n张三\n李四\n";
     const parsed = analyzeStudentWorkbook(new TextEncoder().encode(csv));
