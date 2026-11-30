@@ -27,8 +27,10 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { formatScore } from "@/lib/format";
 import { useSeatStore } from "@/stores/seat";
-import type { StudentConstraint } from "@seat/core";
+import type { SeatCell, StudentConstraint } from "@seat/core";
 import { SEAT_SCORE_VALUES, listSeats } from "@seat/core";
+
+import BoardGrid from "./BoardGrid.vue";
 
 const props = defineProps<{
   open: boolean;
@@ -56,6 +58,7 @@ const ignoreScoreInCum = ref(false);
 const error = ref("");
 const busy = ref(false);
 const removeOpen = ref(false);
+const pickingSeat = ref(false);
 
 const seats = computed(() => (classState.value ? listSeats(classState.value.board) : []));
 
@@ -64,6 +67,17 @@ const currentConstraint = computed<StudentConstraint | undefined>(() =>
 );
 
 const fixedSeatValue = computed(() => fixedSeatId.value || "none");
+
+/** 点选棋盘锁定座位：只能点可用座位，过道给出提示但不改值 */
+function pickSeat(cell: SeatCell): void {
+  if (!cell.isSeat) {
+    toast.info("过道不能安排学生，请点可用座位");
+    return;
+  }
+
+  fixedSeatId.value = `r${cell.row}c${cell.col}`;
+  pickingSeat.value = false;
+}
 
 function reset(): void {
   targetStudentId.value = props.studentId ?? "";
@@ -252,6 +266,21 @@ async function remove(): Promise<void> {
               第 {{ seat.row }} 排第 {{ seat.col }} 列 · {{ formatScore(seat.score) }} 分
             </option>
           </select>
+          <div class="flex items-center gap-2">
+            <Button size="sm" variant="outline" @click="pickingSeat = !pickingSeat">
+              {{ pickingSeat ? "收起棋盘" : "在棋盘上点选" }}
+            </Button>
+            <span v-if="fixedSeatId" class="text-xs text-muted-foreground">
+              已锁定：{{ fixedSeatId }}
+            </span>
+          </div>
+          <BoardGrid
+            v-if="pickingSeat && classState"
+            :board="classState.board"
+            :selected-seat-id="fixedSeatId"
+            interactive
+            @cell-down="pickSeat"
+          />
           <p class="text-xs text-muted-foreground">
             固定座位会从公共池移除，其他学生不再竞争该座位。
           </p>

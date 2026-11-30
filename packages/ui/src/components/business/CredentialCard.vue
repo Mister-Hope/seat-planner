@@ -5,6 +5,7 @@ import { toast } from "vue-sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { encodeCredentialString } from "@/lib/credential-string";
 import { formatDateTime } from "@/lib/format";
 import { CheckCircle2, ClipboardCopy, ShieldAlert, ShieldCheck } from "@lucide/vue";
 import type { SeatingCredential } from "@seat/core";
@@ -96,6 +97,14 @@ async function copy(text: string, label: string): Promise<void> {
         <Button variant="outline" size="sm" @click="copy(credential.shortCode, '校验码')">
           <ClipboardCopy />
           复制校验码
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          @click="copy(encodeCredentialString(credential), 'Base64 凭证串')"
+        >
+          <ClipboardCopy />
+          复制凭证串
         </Button>
         <Button
           variant="outline"

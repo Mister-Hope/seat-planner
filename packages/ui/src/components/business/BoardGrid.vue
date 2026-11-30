@@ -16,6 +16,8 @@ const props = defineProps<{
   board: ClassroomBoard;
   assignments?: Map<string, AssignmentView>;
   interactive?: boolean;
+  /** 高亮选中的座位（个性化限制里点选固定座位用） */
+  selectedSeatId?: string;
 }>();
 
 const emit = defineEmits<{
@@ -69,6 +71,7 @@ function onEnter(cell: SeatCell, event: MouseEvent): void {
             ? seatScoreClass(cell.score)
             : 'border-dashed border-muted-foreground/30 bg-muted/40 text-muted-foreground',
           interactive ? 'cursor-crosshair hover:ring-2 hover:ring-primary/40' : '',
+          selectedSeatId === `r${cell.row}c${cell.col}` ? 'ring-2 ring-primary ring-offset-1' : '',
         ]"
         @pointerdown="onDown(cell, $event)"
         @pointerenter="onEnter(cell, $event)"
