@@ -23,6 +23,12 @@ describe("凭证串编解码", () => {
     expect(JSON.parse(decodeCredentialString(encoded) ?? "")).toEqual(long);
   });
 
+  it("超长输入直接判失败，不复制整段文本", () => {
+    const huge = ` ${"A".repeat(200_000)}`;
+
+    expect(decodeCredentialString(huge)).toBeNull();
+  });
+
   it("普通 JSON 与非法 Base64 不会被误判为凭证串", () => {
     expect(decodeCredentialString('{"a":1}')).toBeNull();
     expect(decodeCredentialString("not-base64!!")).toBeNull();
