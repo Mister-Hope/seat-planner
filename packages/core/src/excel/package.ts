@@ -20,7 +20,15 @@ export function serializeSeatPackage(seatPackage: SeatPackage): string {
   return JSON.stringify(seatPackage, null, 2);
 }
 
-/** 解析 .seatpkg / .json。只做结构门槛校验，防篡改交给 `verifySeatPackage`： 这里要保证「能导入」并给出人能看懂的报错，而不是把所有安全问题混在一起。 */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value != null;
+}
+
+function fail(message: string): never {
+  throw new Error(message);
+}
+
+/** 结构校验：先保证「数据形状可信」，防篡改（hash/签名）交给 verifySeatPackage */
 export function parseSeatPackage(text: string): SeatPackage {
   let raw: unknown;
 
@@ -46,22 +54,107 @@ export function parseSeatPackage(text: string): SeatPackage {
 
   const { config, board, students, constraints } = classState;
 
-  if (config == null || typeof config.name !== "string") throw new Error("数据包缺少班级配置");
+  if (!isRecord(config) || typeof config.name !== "string" || typeof config.id !== "string")
+    fail("数据包缺少班级配置");
+
   if (
-    board == null ||
-    !Array.isArray(board.cells) ||
-    !Array.isArray(students) ||
-    !Array.isArray(constraints)
+    typeof config.rows !== "number" ||
+    typeof config.cols !== "number" ||
+    typeof config.luckUpperLimit !== "number" ||
+    typeof config.luckLowerLimit !== "number"
   )
-    throw new Error("数据包班级数据不完整");
-  if (board.cells.length !== board.rows * board.cols)
-    throw new Error("数据包棋盘尺寸与格子数不一致");
+    fail("数据包班级配置字段不完整（行列数 / 幸运度上下限）");
+
+  if (!isRecord(board) || !Array.isArray(board.cells)) fail("数据包缺少棋盘数据");
+  if (!Array.isArray(students) || !Array.isArray(constraints)) fail("数据包缺少名单或限制数据");
+  if (board.rows !== config.rows || board.cols !== config.cols)
+    fail("数据包棋盘尺寸与班级配置不一致");
+  if (board.cells.length !== board.rows * board.cols) fail("数据包棋盘尺寸与格子数不一致");
+
+  const seatIds = new Set<string>();
+
+  for (const cell of board.cells) {
+    if (
+      !isRecord(cell) ||
+      typeof cell.row !== "number" ||
+      typeof cell.col !== "number" ||
+      typeof cell.isSeat !== "boolean" ||
+      typeof cell.score !== "number" ||
+      cell.score < -2 ||
+      cell.score > 2
+    )
+      fail("数据包棋盘里有非法格子（行列、是否座位或分值不合法）");
+
+    if (cell.isSeat) seatIds.add(`r${cell.row}c${cell.col}`);
+  }
+
+  const studentIds = new Set<string>();
+
+  for (const student of students) {
+    if (
+      !isRecord(student) ||
+      typeof student.id !== "string" ||
+      typeof student.name !== "string" ||
+      student.name.trim().length === 0 ||
+      typeof student.cumulativeScore !== "number" ||
+      typeof student.isActive !== "boolean"
+    )
+      fail("数据包名单里有非法学生（缺少 id / 姓名 / 累计分）");
+
+    if (studentIds.has(student.id)) fail(`数据包名单里学号/ID 重复：${student.id}`);
+
+    studentIds.add(student.id);
+  }
+
+  for (const constraint of constraints) {
+    if (
+      !isRecord(constraint) ||
+      typeof constraint.studentId !== "string" ||
+      !studentIds.has(constraint.studentId)
+    )
+      fail("数据包限制规则引用了不存在的学生");
+
+    if (
+      constraint.fixedSeatId != null &&
+      (typeof constraint.fixedSeatId !== "string" || !seatIds.has(constraint.fixedSeatId))
+    )
+      fail("数据包限制规则里的固定座位不在棋盘上");
+  }
+
+  const { lastRound } = candidate;
+
+  if (lastRound != null) {
+    if (!isRecord(lastRound) || !isRecord(lastRound.plan) || !isRecord(lastRound.credential))
+      fail("数据包的最近一轮结果结构损坏（缺少 plan 或 credential）");
+
+    const { plan, credential } = lastRound;
+
+    if (typeof plan.round !== "number" || !Array.isArray(plan.assignments))
+      fail("数据包最近一轮的排座结果结构损坏");
+
+    for (const assignment of plan.assignments)
+      if (
+        !isRecord(assignment) ||
+        typeof assignment.studentId !== "string" ||
+        typeof assignment.seatId !== "string" ||
+        typeof assignment.seatScore !== "number"
+      )
+        fail("数据包最近一轮的排座名单结构损坏");
+
+    if (
+      !isRecord(credential.payload) ||
+      !Array.isArray(credential.payload.seats) ||
+      !Array.isArray(credential.payload.assignments) ||
+      typeof credential.proofHash !== "string"
+    )
+      fail("数据包最近一轮的凭证结构损坏");
+  }
 
   return {
     format: SEAT_PACKAGE_FORMAT,
     version: SEAT_PACKAGE_VERSION,
-    exportedAt: candidate.exportedAt ?? "",
+    exportedAt: typeof candidate.exportedAt === "string" ? candidate.exportedAt : "",
     class: classState,
-    lastRound: candidate.lastRound ?? null,
+    lastRound: lastRound ?? null,
   };
 }

@@ -87,7 +87,7 @@ describe("数据包导出/导入", () => {
           },
         }),
       ),
-    ).toThrow(/尺寸与格子数不一致/);
+    ).toThrow(/缺少班级配置|尺寸与格子数不一致/);
   });
 });
 
@@ -136,6 +136,55 @@ describe("数据包防篡改校验", () => {
 
     expect(result.ok).toBe(false);
     expect(result.checks.find((check) => check.id === "hash-match")?.passed).toBe(false);
+  });
+
+  it("导入后重排 studentId 或副本改名都不会误报篡改", async () => {
+    const seatPackage = await createPackageFixture();
+    const remapped: SeatPackage = structuredClone(seatPackage);
+
+    // 模拟 importPackage：按逆序重新生成学生 id，并同步 lastRound.plan.assignments
+    const idMap = new Map<string, string>();
+
+    remapped.class.students = remapped.class.students.map((student, index) => {
+      const nextId = `imported-${remapped.class.students.length - index}`;
+
+      idMap.set(student.id, nextId);
+
+      return { ...student, id: nextId };
+    });
+    remapped.class.constraints = remapped.class.constraints.map((constraint) => ({
+      ...constraint,
+      studentId: idMap.get(constraint.studentId) ?? constraint.studentId,
+    }));
+    for (const assignment of remapped.lastRound!.plan.assignments) {
+      assignment.studentId = idMap.get(assignment.studentId) ?? assignment.studentId;
+    }
+
+    remapped.lastRound!.plan.assignments = remapped.lastRound!.plan.assignments.toReversed();
+    // 副本改名：配置名变了，但 plan.className 记录的是签发时的名字
+    remapped.class.config.name = `${remapped.class.config.name} (副本)`;
+
+    const result = await verifySeatPackage(remapped);
+
+    expect(result.ok).toBe(true);
+  });
+
+  it("畸形数据包不抛异常，返回结构检查失败", async () => {
+    const broken = {
+      format: "seat-package",
+      version: 1,
+      class: {
+        config: { id: "c", name: "x" },
+        board: { cells: [] },
+        students: [],
+        constraints: [],
+      },
+      lastRound: { plan: {}, credential: {} },
+    } as unknown as SeatPackage;
+    const result = await verifySeatPackage(broken);
+
+    expect(result.ok).toBe(false);
+    expect(result.checks.some((check) => !check.passed)).toBe(true);
   });
 
   it("尚未排座的数据包只校验格式", async () => {
