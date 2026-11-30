@@ -107,7 +107,11 @@ async function verifyInput(raw: string): Promise<void> {
     checks.value = result.checks;
     payload.value = result.payload;
   } catch (cause) {
-    toast.error(cause instanceof Error ? cause.message : "凭证格式不正确");
+    if (cause instanceof SyntaxError) {
+      toast.error("无法识别这段内容：请粘贴 .seatpkg、凭证 JSON 或 Base64 凭证串");
+    } else {
+      toast.error(cause instanceof Error ? cause.message : "凭证格式不正确");
+    }
   } finally {
     verifying.value = false;
   }
@@ -172,7 +176,7 @@ async function pasteFromClipboard(): Promise<void> {
             v-model="text"
             rows="6"
             class="w-full rounded-md border border-input bg-transparent p-2 font-mono text-xs"
-            placeholder='粘贴完整凭证 JSON，或 {"format":"seat-package", ...}'
+            placeholder="粘贴 Base64 凭证串、凭证 JSON，或 .seatpkg 内容"
           />
           <div class="flex flex-wrap gap-2">
             <Button size="sm" variant="outline" @click="fileInput?.click()">

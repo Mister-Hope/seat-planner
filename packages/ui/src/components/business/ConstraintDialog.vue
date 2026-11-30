@@ -68,8 +68,17 @@ const currentConstraint = computed<StudentConstraint | undefined>(() =>
 
 const fixedSeatValue = computed(() => fixedSeatId.value || "none");
 
+/** 「已锁定」用老师看得懂的排/列文案，而不是 r3c5 这种内部 id */
+const lockedSeatLabel = computed(() => {
+  const cell = seats.value.find((seat) => `r${seat.row}c${seat.col}` === fixedSeatId.value);
+
+  return cell ? `第 ${cell.row} 排第 ${cell.col} 列（${formatScore(cell.score)}）` : "—";
+});
+
 /** 点选棋盘锁定座位：只能点可用座位，过道给出提示但不改值 */
-function pickSeat(cell: SeatCell): void {
+function pickSeat(cell: SeatCell, event: MouseEvent): void {
+  if (event.button !== 0) return;
+
   if (!cell.isSeat) {
     toast.info("过道不能安排学生，请点可用座位");
     return;
@@ -79,11 +88,9 @@ function pickSeat(cell: SeatCell): void {
   pickingSeat.value = false;
 }
 
-function reset(): void {
-  targetStudentId.value = props.studentId ?? "";
-  const constraint = classState.value?.constraints.find(
-    (item) => item.studentId === targetStudentId.value,
-  );
+/** 把某个学生已保存的限制读进表单；设为 @param studentId */
+function loadFields(studentId: string): void {
+  const constraint = classState.value?.constraints.find((item) => item.studentId === studentId);
 
   reason.value = constraint?.reason ?? "";
   fixedSeatId.value = constraint?.fixedSeatId ?? "";
@@ -95,6 +102,12 @@ function reset(): void {
   scoreMax.value = constraint?.scoreMax == null ? "" : String(constraint.scoreMax);
   ignoreScoreInCum.value = constraint?.ignoreScoreInCum ?? false;
   error.value = "";
+  pickingSeat.value = false;
+}
+
+function reset(): void {
+  targetStudentId.value = props.studentId ?? "";
+  loadFields(targetStudentId.value);
 }
 
 watch(
@@ -104,8 +117,9 @@ watch(
   },
 );
 
-watch(targetStudentId, () => {
-  if (props.open) reset();
+// 只重读表单，不回写 targetStudentId，否则「新增」时刚选的学生会被清空
+watch(targetStudentId, (studentId) => {
+  if (props.open) loadFields(studentId);
 });
 
 function numberOrNull(value: string): number | null {
@@ -271,16 +285,20 @@ async function remove(): Promise<void> {
               {{ pickingSeat ? "收起棋盘" : "在棋盘上点选" }}
             </Button>
             <span v-if="fixedSeatId" class="text-xs text-muted-foreground">
-              已锁定：{{ fixedSeatId }}
+              已锁定：{{ lockedSeatLabel }}
             </span>
           </div>
-          <BoardGrid
+          <div
             v-if="pickingSeat && classState"
-            :board="classState.board"
-            :selected-seat-id="fixedSeatId"
-            interactive
-            @cell-down="pickSeat"
-          />
+            class="max-h-80 overflow-auto rounded-md border p-2"
+          >
+            <BoardGrid
+              :board="classState.board"
+              :selected-seat-id="fixedSeatId"
+              interactive
+              @cell-down="pickSeat"
+            />
+          </div>
           <p class="text-xs text-muted-foreground">
             固定座位会从公共池移除，其他学生不再竞争该座位。
           </p>
