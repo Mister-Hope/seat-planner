@@ -40,7 +40,11 @@ function isoText(value: unknown): value is string {
   return typeof value === "string" && Number.isFinite(Date.parse(value));
 }
 
-/** 载荷自洽：座位不重复、每人一条、分值一致 */
+/**
+ * 载荷自洽：座位不重复、每条分配都指向本班座位、分值一致。
+ *
+ * 注意：学号是选填字段（README 允许不填），所以**不能拿 studentNo 当学生唯一键**—— 空学号或重复学号是合法数据，判重只看座位。空名单（0 名在班学生）同样允许签发与校验。
+ */
 function checkPayloadIntegrity(payload: CanonicalPayload): VerificationCheck[] {
   const checks: VerificationCheck[] = [];
   const seatIds = new Set<string>();
@@ -52,18 +56,15 @@ function checkPayloadIntegrity(payload: CanonicalPayload): VerificationCheck[] {
   }
 
   const assignedSeats = new Set<string>();
-  const assignedStudents = new Set<string>();
   let badSeat = false;
 
   for (const assignment of payload.assignments) {
     const seat = payload.seats.find((item) => item.seatId === assignment.seatId);
 
     if (!seat || seat.score !== assignment.seatScore) badSeat = true;
-    if (assignedSeats.has(assignment.seatId) || assignedStudents.has(assignment.studentNo))
-      badSeat = true;
+    if (assignedSeats.has(assignment.seatId)) badSeat = true;
 
     assignedSeats.add(assignment.seatId);
-    assignedStudents.add(assignment.studentNo);
   }
 
   checks.push(
@@ -74,11 +75,12 @@ function checkPayloadIntegrity(payload: CanonicalPayload): VerificationCheck[] {
         Number.isInteger(payload.round) &&
         payload.round >= 1 &&
         isoText(payload.timestampIso) &&
-        payload.seats.length > 0 &&
-        payload.assignments.length > 0 &&
+        payload.assignments.length <= payload.seats.length &&
         !duplicateSeat &&
         !badSeat,
-      "版本/轮次/时间/座位唯一性/分值与座位一致性",
+      payload.assignments.length === 0
+        ? "版本/轮次/时间/座位一致性（本轮无在班学生）"
+        : "版本/轮次/时间/座位唯一性/分值与座位一致性",
     ),
   );
 

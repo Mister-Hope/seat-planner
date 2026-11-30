@@ -66,6 +66,38 @@ describe("导入名单合并", () => {
     expect(result.students[0]).toMatchObject({ id: "s1", cumulativeScore: 4, isActive: true });
   });
 
+  it("按学号合并时空学号老生回退到姓名匹配，累计分不丢", () => {
+    const result = mergeImportedStudents(
+      [
+        makeStudent("s1", "张三", 7, { studentNo: "" }),
+        makeStudent("s2", "王五", 3, { studentNo: "002" }),
+      ],
+      [
+        { name: "张三", studentNo: "", gender: "", note: "", cumulativeScore: 0 },
+        { name: "王五", studentNo: "002", gender: "", note: "", cumulativeScore: 0 },
+      ],
+      { strategy: "merge", idFactory: () => "new" },
+    );
+
+    expect(result).toMatchObject({ added: 0, updated: 2, deactivated: 0 });
+    expect(result.students.find((student) => student.name === "张三")).toMatchObject({
+      id: "s1",
+      cumulativeScore: 7,
+      isActive: true,
+    });
+  });
+
+  it("本次表格没填学号、老生记录里有学号时也能按姓名兜底匹配", () => {
+    const result = mergeImportedStudents(
+      [makeStudent("s1", "张三", 4, { studentNo: "001" })],
+      [{ name: "张三", studentNo: "", gender: "", note: "", cumulativeScore: 0 }],
+      { strategy: "merge" },
+    );
+
+    expect(result).toMatchObject({ added: 0, updated: 1, deactivated: 0 });
+    expect(result.students[0]).toMatchObject({ id: "s1", studentNo: "001", cumulativeScore: 4 });
+  });
+
   it("清空重置：全部重建并使用表格累计分", () => {
     let counter = 0;
     const result = mergeImportedStudents(

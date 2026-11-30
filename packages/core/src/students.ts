@@ -33,19 +33,15 @@ export interface MergeStudentsResult {
   deactivated: number;
 }
 
-function identityKey(student: Pick<Student, "studentNo" | "name">, key: MatchKey): string {
-  const value = key === "studentNo" ? student.studentNo : student.name;
-
-  return value.trim();
-}
-
 /**
  * 导入名单时的两种策略：
  *
- * - `merge`（增量合并）：按学号（缺学号时按姓名）匹配，老生保留累计分、更新姓名/备注， 名单里没有的老生标记转出（`isActive=false`，历史仍保留），新面孔从 0 开始；
+ * - `merge`（增量合并）：先按主键（学号或姓名）匹配；主键为空或没匹配上时，再用另一个字段兜底（学号 ↔ 姓名），
+ *   这样「老生有学号、这次表格没填」或「新生填了学号但老生记录里没有」都不会被当成两个人。
+ *   老生保留累计分、更新姓名/备注，名单里没有的老生标记转出（`isActive=false`，历史仍保留），新面孔从 0 开始；
  * - `replace`（清空重置）：全部按表格重建，累计分以表格为准。
  *
- * 学号为空的行只能按姓名匹配，重名时有串号风险，UI 必须提示老师。
+ * 姓名兜底只在姓名在班里唯一时生效：重名时宁可新建，也不猜是哪一个学生。
  */
 export function mergeImportedStudents(
   existing: readonly Student[],
@@ -59,25 +55,48 @@ export function mergeImportedStudents(
   const idFactory = options.idFactory ?? (() => globalThis.crypto.randomUUID());
   const key = options.matchKey ?? "studentNo";
   const activeExisting = existing.filter((student) => student.isActive);
-  const byKey = new Map<string, Student>();
+  const byStudentNo = new Map<string, Student>();
+  const byName = new Map<string, Student | null>();
 
   for (const student of activeExisting) {
-    const identity = identityKey(student, key);
+    const studentNo = student.studentNo.trim();
+    const name = student.name.trim();
 
-    if (identity.length > 0 && !byKey.has(identity)) byKey.set(identity, student);
+    if (studentNo.length > 0 && !byStudentNo.has(studentNo)) byStudentNo.set(studentNo, student);
+
+    // null = 班里有同名同学，无法判断该匹配谁
+    if (name.length > 0) byName.set(name, byName.has(name) ? null : student);
+  }
+
+  const matchedIds = new Set<string>();
+
+  /** 主键优先、另一个字段兜底；已被前面的行认领过的老生不再重复匹配 */
+  function findPrevious(row: ImportedStudentRow): Student | undefined {
+    const studentNo = row.studentNo.trim();
+    const name = row.name.trim();
+    const primaryValue = key === "studentNo" ? studentNo : name;
+    const primary = key === "studentNo" ? byStudentNo : byName;
+    const secondaryValue = key === "studentNo" ? name : studentNo;
+    const secondary = key === "studentNo" ? byName : byStudentNo;
+
+    const candidates = [
+      primaryValue.length > 0 ? primary.get(primaryValue) : undefined,
+      secondaryValue.length > 0 ? secondary.get(secondaryValue) : undefined,
+    ];
+
+    for (const candidate of candidates)
+      if (candidate && !matchedIds.has(candidate.id)) return candidate;
+
+    return undefined;
   }
 
   let added = 0;
   let updated = 0;
-  const matchedIds = new Set<string>();
 
   const students = imported.map((row) => {
-    if (options.strategy === "replace") {
-      return createStudent({ ...row, id: idFactory() });
-    }
+    if (options.strategy === "replace") return createStudent({ ...row, id: idFactory() });
 
-    const identity = identityKey(row, key);
-    const previous = identity.length > 0 ? byKey.get(identity) : undefined;
+    const previous = findPrevious(row);
 
     if (!previous) {
       added++;

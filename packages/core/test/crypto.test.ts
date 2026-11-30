@@ -54,6 +54,48 @@ function tamperFirstSeat(seats: CanonicalPayload["seats"]): CanonicalPayload["se
   return next;
 }
 
+describe("凭证结构的边界情况", () => {
+  const blankPlan = {
+    ...plan,
+    assignments: [
+      {
+        studentId: "student-x",
+        studentNo: "",
+        name: "无学号甲",
+        seatId: "r1c1",
+        seatScore: -1 as const,
+        cumulativeBefore: 0,
+      },
+      {
+        studentId: "student-y",
+        studentNo: "",
+        name: "无学号乙",
+        seatId: "r1c2",
+        seatScore: 0 as const,
+        cumulativeBefore: 0,
+      },
+    ],
+  };
+
+  it("多名学生都没有学号时，自签凭证仍应校验通过", async () => {
+    const blankPayload = buildCanonicalPayload({ plan: blankPlan, config, board });
+    const credential = await issueLocalCredential(blankPayload);
+    const result = await verifyCredential(credential);
+
+    expect(result.ok).toBe(true);
+    expect(result.checks.find((item) => item.id === "payload-structure")?.passed).toBe(true);
+  });
+
+  it("空名单（0 名在班学生）的凭证也应校验通过", async () => {
+    const emptyPlan = { ...plan, assignments: [] };
+    const emptyPayload = buildCanonicalPayload({ plan: emptyPlan, config, board });
+    const credential = await issueLocalCredential(emptyPayload);
+    const result = await verifyCredential(credential);
+
+    expect(result.ok).toBe(true);
+  });
+});
+
 describe("canonical payload", () => {
   it("稳定序列化：键排序、无空格、数组保序", () => {
     expect(stableStringify({ b: 1, a: 2 })).toBe('{"a":2,"b":1}');
