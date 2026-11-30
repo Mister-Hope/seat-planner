@@ -23,5 +23,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.mjs", "scripts/**/*.mjs", "test/**/*.mjs"]
+  "include": ["src/**/*.mjs", "src/**/*.cjs", "scripts/**/*.mjs", "test/**/*.mjs"]
 }

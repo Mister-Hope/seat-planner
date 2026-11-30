@@ -156,6 +156,24 @@ function configureDownloads() {
   });
 }
 
+/** 权限默认全部拒绝：本应用不需要摄像头/麦克风/地理位置，也不允许挂 webview。 */
+function configureSecurity() {
+  // Electron 的权限 API 是回调式，这里只有同步拒绝，无法改成 await
+  /* oxlint-disable promise/prefer-await-to-callbacks */
+  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
+    callback(false);
+  });
+  /* oxlint-enable promise/prefer-await-to-callbacks */
+  session.defaultSession.setPermissionCheckHandler(() => false);
+
+  app.on("web-contents-created", (_event, contents) => {
+    contents.on("will-attach-webview", (event) => {
+      event.preventDefault();
+      logError("[seat] 已拦截 webview 挂载");
+    });
+  });
+}
+
 async function createWindow() {
   const window = new BrowserWindow({
     width: 1380,
@@ -166,11 +184,11 @@ async function createWindow() {
     backgroundColor: "#f8fafc",
     show: false,
     webPreferences: {
-      preload: path.join(import.meta.dirname, "preload.mjs"),
+      // preload 是 CommonJS（ipc-channels.cjs），因此可以开沙箱；contextIsolation 也保持开启
+      preload: path.join(import.meta.dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
-      // ESM preload 需要关闭 sandbox（Electron 限制）；contextIsolation 仍然保护渲染进程
-      sandbox: false,
+      sandbox: true,
       spellcheck: false,
     },
   });
@@ -210,6 +228,8 @@ async function setupWindow() {
       const devIcon = path.join(APP_DIR, "build/icon.png");
       if (existsSync(devIcon)) app.dock?.setIcon(devIcon);
     }
+
+    configureSecurity();
 
     // 数据库与 IPC 必须在窗口创建前就绪，否则渲染进程首帧的 listClasses 会打到未注册通道
     const databasePath = path.join(app.getPath("userData"), "seat-planner.sqlite");
