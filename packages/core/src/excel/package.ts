@@ -76,14 +76,20 @@ export function parseSeatPackage(text: string): SeatPackage {
   for (const cell of board.cells) {
     if (
       !isRecord(cell) ||
-      typeof cell.row !== "number" ||
-      typeof cell.col !== "number" ||
+      !Number.isInteger(cell.row) ||
+      !Number.isInteger(cell.col) ||
+      cell.row < 1 ||
+      cell.row > config.rows ||
+      cell.col < 1 ||
+      cell.col > config.cols ||
       typeof cell.isSeat !== "boolean" ||
       typeof cell.score !== "number" ||
       cell.score < -2 ||
       cell.score > 2
     )
-      fail("数据包棋盘里有非法格子（行列、是否座位或分值不合法）");
+      fail(
+        `数据包棋盘里有非法格子（第 ${String((cell as { row?: unknown }).row)} 排第 ${String((cell as { col?: unknown }).col)} 列：行列越界、不是座位或分值不在 -2~2）`,
+      );
 
     if (cell.isSeat) seatIds.add(`r${cell.row}c${cell.col}`);
   }
@@ -96,12 +102,14 @@ export function parseSeatPackage(text: string): SeatPackage {
       typeof student.id !== "string" ||
       typeof student.name !== "string" ||
       student.name.trim().length === 0 ||
+      (student.studentNo != null && typeof student.studentNo !== "string") ||
       typeof student.cumulativeScore !== "number" ||
       typeof student.isActive !== "boolean"
     )
-      fail("数据包名单里有非法学生（缺少 id / 姓名 / 累计分）");
+      fail("数据包名单里有非法学生（缺少 id / 姓名 / 累计分，或学号不是文本）");
 
-    if (studentIds.has(student.id)) fail(`数据包名单里学号/ID 重复：${student.id}`);
+    if (studentIds.has(student.id))
+      fail("数据包名单里有重复的学生记录（内部 ID 冲突），可能被手工修改过");
 
     studentIds.add(student.id);
   }
@@ -114,11 +122,10 @@ export function parseSeatPackage(text: string): SeatPackage {
     )
       fail("数据包限制规则引用了不存在的学生");
 
-    if (
-      constraint.fixedSeatId != null &&
-      (typeof constraint.fixedSeatId !== "string" || !seatIds.has(constraint.fixedSeatId))
-    )
-      fail("数据包限制规则里的固定座位不在棋盘上");
+    // 固定座位已不在棋盘上属于「业务上待修正」而不是「文件损坏」：
+    // 老师可能先设了固定座位、之后把该格涂成过道，导入时交给排座预检提示更友好
+    if (constraint.fixedSeatId != null && typeof constraint.fixedSeatId !== "string")
+      fail("数据包限制规则里的固定座位格式不正确");
   }
 
   const { lastRound } = candidate;
@@ -131,6 +138,9 @@ export function parseSeatPackage(text: string): SeatPackage {
 
     if (typeof plan.round !== "number" || !Array.isArray(plan.assignments))
       fail("数据包最近一轮的排座结果结构损坏");
+
+    if (typeof plan.generatedAt === "string" && Number.isNaN(Date.parse(plan.generatedAt)))
+      fail("数据包最近一轮的排座时间不是合法时间");
 
     for (const assignment of plan.assignments)
       if (

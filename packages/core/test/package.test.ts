@@ -169,6 +169,46 @@ describe("数据包防篡改校验", () => {
     expect(result.ok).toBe(true);
   });
 
+  it("棋盘或排座结果缺失时返回结构失败而不是抛异常", async () => {
+    const seatPackage = await createPackageFixture();
+    const noBoard = structuredClone(seatPackage) as unknown as Record<string, unknown>;
+
+    (noBoard.class as { board?: unknown }).board = undefined;
+    const boardResult = await verifySeatPackage(noBoard as unknown as SeatPackage);
+
+    expect(boardResult.ok).toBe(false);
+
+    const noPlan = structuredClone(seatPackage);
+
+    (noPlan.lastRound as { plan?: unknown }).plan = null;
+    const planResult = await verifySeatPackage(noPlan);
+
+    expect(planResult.ok).toBe(false);
+  });
+
+  it("固定座位已改成过道时仍可导入，交给排座预检提示", async () => {
+    const seatPackage = await createPackageFixture();
+    const stale = structuredClone(seatPackage);
+
+    stale.class.constraints = [
+      {
+        studentId: stale.class.students[0]!.id,
+        reason: "",
+        mode: "fixed",
+        fixedSeatId: "r9c9",
+        rowMin: null,
+        rowMax: null,
+        colMin: null,
+        colMax: null,
+        scoreMin: null,
+        scoreMax: null,
+        ignoreScoreInCum: false,
+      },
+    ];
+
+    expect(() => parseSeatPackage(serializeSeatPackage(stale))).not.toThrow();
+  });
+
   it("畸形数据包不抛异常，返回结构检查失败", async () => {
     const broken = {
       format: "seat-package",
