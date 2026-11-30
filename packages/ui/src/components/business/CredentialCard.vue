@@ -28,18 +28,32 @@ async function copy(text: string, label: string): Promise<void> {
     // 剪贴板被浏览器策略或桌面权限挡住时，退化成「帮老师选中一段可复制的文本」
     const textarea = document.createElement("textarea");
 
+    const previousFocus =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    // 放进当前对话框/抽屉里，避免被焦点陷阱拉回原按钮
+    const container = document.querySelector('[role="dialog"]') ?? document.body;
+
     textarea.value = text;
     textarea.setAttribute("readonly", "");
     textarea.style.position = "fixed";
     textarea.style.opacity = "0";
     // 保留在页面里，等老师按 ⌘C 后再清理，否则选区会随节点一起消失
-    textarea.addEventListener("copy", () => setTimeout(() => textarea.remove(), 0));
-    document.body.append(textarea);
+    textarea.addEventListener("copy", () => {
+      setTimeout(() => {
+        textarea.remove();
+        previousFocus?.focus();
+      }, 0);
+    });
+    container.append(textarea);
+    textarea.focus();
     textarea.select();
 
     const selected = document.activeElement === textarea;
 
-    setTimeout(() => textarea.remove(), 60_000);
+    setTimeout(() => {
+      textarea.remove();
+      previousFocus?.focus();
+    }, 60_000);
 
     toast.error(
       selected
