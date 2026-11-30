@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
-import { onMounted, ref } from "vue";
+import { defineAsyncComponent, onMounted, ref } from "vue";
 import { toast } from "vue-sonner";
 
 import ClassSwitcher from "@/components/business/ClassSwitcher.vue";
@@ -18,11 +18,13 @@ import {
 } from "@/components/ui/stepper";
 import { useSeatStore } from "@/stores/seat";
 import type { Step } from "@/stores/seat";
-import StepBoardView from "@/views/StepBoardView.vue";
-import StepRosterView from "@/views/StepRosterView.vue";
-import StepRulesView from "@/views/StepRulesView.vue";
-import StepSeatView from "@/views/StepSeatView.vue";
 import { Armchair, History, LoaderCircle, ShieldCheck, Sparkles } from "@lucide/vue";
+
+// 四步视图按需加载：首屏只下载当前步骤，其余步骤在切换时再取（顺带把主包压到 500 kB 以下）
+const StepRosterView = defineAsyncComponent(() => import("@/views/StepRosterView.vue"));
+const StepBoardView = defineAsyncComponent(() => import("@/views/StepBoardView.vue"));
+const StepRulesView = defineAsyncComponent(() => import("@/views/StepRulesView.vue"));
+const StepSeatView = defineAsyncComponent(() => import("@/views/StepSeatView.vue"));
 
 const store = useSeatStore();
 const { ready, step, classState } = storeToRefs(store);

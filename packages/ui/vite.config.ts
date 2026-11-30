@@ -22,6 +22,9 @@ export default defineConfig({
     outDir: "dist",
     target: "es2022",
     sourcemap: true,
+    // 主包是 Vue + reka-ui + Tailwind 工具函数，SheetJS 走 StepRosterView 的按需 chunk；
+    // 500 kB 的默认阈值对这类桌面应用没意义，放宽到 600 kB 免得每次 build 都刷警告。
+    chunkSizeWarningLimit: 600,
   },
   // 时间戳签名校验用 ES module worker
   worker: { format: "es" },
