@@ -324,6 +324,32 @@ export async function openClassDatabase(options = {}) {
     });
   }
 
+  /**
+   * 确认排座：班级结算状态 + 本轮历史一起落盘。
+   *
+   * @param {any} state
+   * @param {any} session
+   */
+  function commitPlan(state, session) {
+    runInTransaction(() => {
+      writeClassRows(state);
+      writeSessionRow(session);
+    });
+  }
+
+  /**
+   * 撤销最近一轮：删除历史 + 回滚累计分一起落盘。
+   *
+   * @param {any} state
+   * @param {string} sessionId
+   */
+  function commitUndo(state, sessionId) {
+    runInTransaction(() => {
+      db.run("DELETE FROM seating_sessions WHERE id = ?", [sessionId]);
+      writeClassRows(state);
+    });
+  }
+
   /** @param {string} id */
   function deleteClass(id) {
     db.run("BEGIN");
@@ -432,6 +458,8 @@ export async function openClassDatabase(options = {}) {
     saveSession,
     deleteSession,
     replaceClass,
+    commitPlan,
+    commitUndo,
     close,
   };
 }

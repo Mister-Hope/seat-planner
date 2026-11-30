@@ -283,6 +283,48 @@ test("删除单条历史只影响那一条", async () => {
   }
 });
 
+test("commitPlan 一次写入班级结算状态与本轮历史", async () => {
+  const store = await openClassDatabase({ filePath: null });
+
+  try {
+    const state = makeClassState();
+
+    await store.saveClass(state);
+    await store.commitPlan(
+      { ...state, config: { ...state.config, currentRound: 1 } },
+      makeSession(),
+    );
+    const loaded = await store.loadClass(state.config.id);
+
+    assert.ok(loaded);
+    assert.equal(loaded.config.currentRound, 1);
+    assert.equal((await store.listSessions(state.config.id)).length, 1);
+  } finally {
+    store.close();
+  }
+});
+
+test("commitUndo 删除历史并回滚班级", async () => {
+  const store = await openClassDatabase({ filePath: null });
+
+  try {
+    const state = makeClassState();
+    const session = makeSession();
+
+    await store.saveClass(state);
+    await store.commitPlan(state, session);
+    await store.commitUndo({ ...state, config: { ...state.config, currentRound: 0 } }, session.id);
+
+    assert.equal((await store.listSessions(state.config.id)).length, 0);
+    const loaded = await store.loadClass(state.config.id);
+
+    assert.ok(loaded);
+    assert.equal(loaded.config.currentRound, 0);
+  } finally {
+    store.close();
+  }
+});
+
 test("replaceClass 原子替换整班并清空旧历史", async () => {
   const store = await openClassDatabase({ filePath: null });
 

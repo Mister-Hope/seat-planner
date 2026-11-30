@@ -114,4 +114,18 @@ export function registerSeatIpc(ipcMain, store) {
 
     return store.replaceClass(state, session);
   });
+
+  handle(IPC.commitPlan, (_event, state, session) => {
+    assertClassState(state, "state");
+    assertSession(session);
+
+    return store.commitPlan(state, session);
+  });
+
+  handle(IPC.commitUndo, (_event, state, sessionId) => {
+    assertClassState(state, "state");
+    assertId(sessionId, "sessionId");
+
+    return store.commitUndo(state, sessionId);
+  });
 }

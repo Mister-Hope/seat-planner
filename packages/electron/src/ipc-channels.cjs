@@ -13,6 +13,8 @@ const IPC = {
   saveSession: "seat:sessions:save",
   deleteSession: "seat:sessions:delete",
   replaceClass: "seat:classes:replace",
+  commitPlan: "seat:plan:commit",
+  commitUndo: "seat:plan:undo",
 };
 
 module.exports = { IPC };

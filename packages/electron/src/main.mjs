@@ -76,8 +76,9 @@ function mimeType(filePath) {
  * - `script-src 'self'`：只用打包产物里的脚本，不允许内联 / 远程脚本；
  * - `style-src 'self' 'unsafe-inline'`：Vue / Tailwind 运行时会写内联 style；
  * - `img-src 'self' data: blob:`：导出预览与图标会用到 data:/blob:；
- * - `worker-src 'self' blob:`：求解器是 ES module Web Worker，缺了它求解直接不可用；
- * - `connect-src 'self' https:`：凭证签章需要 POST 到用户自建的 Cloudflare Worker（只传 hash）。
+ * - `worker-src 'self' blob:`：为未来的 Web Worker 预留，当前求解在渲染线程同步执行；
+ * - `connect-src 'self' https: http://localhost:* http://127.0.0.1:*`：凭证签章 POST 到用户自建的 Worker；
+ *   本地联调允许明文 localhost（store.setWorkerEndpoint 也只放行这两种主机）。
  */
 export const APP_CSP = [
   "default-src 'self'",
@@ -85,7 +86,7 @@ export const APP_CSP = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
-  "connect-src 'self' https:",
+  "connect-src 'self' https: http://localhost:* http://127.0.0.1:*",
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'none'",
@@ -156,15 +157,28 @@ function configureDownloads() {
   });
 }
 
-/** 权限默认全部拒绝：本应用不需要摄像头/麦克风/地理位置，也不允许挂 webview。 */
+/**
+ * 权限默认全部拒绝：本应用不需要摄像头/麦克风/地理位置，也不允许挂 webview。 唯一放行的是剪贴板——凭证校验要支持「从剪贴板粘贴」，而且只对自家 `app://bundle/`
+ * 页面放行。
+ */
+const ALLOWED_PERMISSIONS = new Set(["clipboard-read", "clipboard-sanitized-write"]);
+
+/** @param {string} url */
+function isTrustedPage(url) {
+  return url.startsWith(`${SCHEME}://${HOST}/`);
+}
+
 function configureSecurity() {
-  // Electron 的权限 API 是回调式，这里只有同步拒绝，无法改成 await
+  // Electron 的权限 API 是回调式，这里只有同步判定，无法改成 await
   /* oxlint-disable promise/prefer-await-to-callbacks */
-  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
-    callback(false);
+  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
+    callback(ALLOWED_PERMISSIONS.has(permission) && isTrustedPage(webContents.getURL()));
   });
+  session.defaultSession.setPermissionCheckHandler(
+    (webContents, permission) =>
+      ALLOWED_PERMISSIONS.has(permission) && isTrustedPage(webContents?.getURL() ?? ""),
+  );
   /* oxlint-enable promise/prefer-await-to-callbacks */
-  session.defaultSession.setPermissionCheckHandler(() => false);
 
   app.on("web-contents-created", (_event, contents) => {
     contents.on("will-attach-webview", (event) => {
@@ -184,7 +198,7 @@ async function createWindow() {
     backgroundColor: "#f8fafc",
     show: false,
     webPreferences: {
-      // preload 是 CommonJS（ipc-channels.cjs），因此可以开沙箱；contextIsolation 也保持开启
+      // preload 是单文件 CommonJS（通道名内联，不能 require 本地文件），因此可以在沙箱下运行
       preload: path.join(import.meta.dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
@@ -205,6 +219,11 @@ async function createWindow() {
     if (url.startsWith(`${SCHEME}://${HOST}/`)) return;
     event.preventDefault();
     logError(`[seat] 已拦截窗口内导航：${url}`);
+  });
+
+  // preload 加载失败会让 window.seatApi 缺失、UI 退回浏览器存储：必须留下明确日志
+  window.webContents.on("preload-error", (_event, preloadPath, error) => {
+    logError(`[seat] preload 加载失败（${preloadPath}）：${error.message}`);
   });
 
   forwardConsole(window);
