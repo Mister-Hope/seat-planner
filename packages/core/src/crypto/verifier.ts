@@ -288,9 +288,8 @@ function comparePlanWithPayload(
   if (plan.round !== payload.round) reasons.push(`轮次 ${plan.round} ≠ ${payload.round}`);
   if (issuedClassName !== payload.className) reasons.push("班级名不一致");
 
-  // 凭证时间取「确认采纳」的时刻，允许晚于预览生成时间，但不能倒签
-  if (Date.parse(payload.timestampIso) + 60_000 < Date.parse(plan.generatedAt))
-    reasons.push("排座时间与预览生成时间矛盾");
+  // 确认采纳时会把 plan.generatedAt 对齐到凭证时间；两者不等说明数据包里的排座时间被改过
+  if (plan.generatedAt !== payload.timestampIso) reasons.push("排座时间与凭证时间不一致");
 
   if (stableStringify(expectedAssignments) !== stableStringify(actualAssignments)) {
     reasons.push("排座名单/座位/分值/累计分与凭证载荷不一致");
@@ -301,6 +300,83 @@ function comparePlanWithPayload(
     "凭证与数据包一致",
     reasons.length === 0,
     reasons.length === 0 ? "排座结果与凭证载荷完全一致" : reasons.join("；"),
+  );
+}
+
+/**
+ * 名单一致性：凭证只签座位结果，但数据包里还有名单与阈值。
+ *
+ * 这里做交叉核对，避免「座位没问题、名单被改过」的数据包被当成未篡改通过： 阈值必须与凭证一致；每条分配都能在名单里找到同名同号的学生（或说明该生已不在名单里）；
+ * 在班学生的累计分必须等于「本轮前累计分 + 本轮座位分」（特殊照顾不累计时保持不变）。
+ */
+function checkRosterConsistency(
+  seatPackage: SeatPackage,
+  payload: CanonicalPayload,
+): VerificationCheck {
+  const { class: classState, lastRound } = seatPackage;
+  const plan = lastRound?.plan;
+
+  if (!plan) {
+    return check("roster-consistency", "名单与累计分", true, "数据包没有本轮结果，跳过名单核对");
+  }
+
+  const reasons: string[] = [];
+  const studentByNo = new Map(
+    classState.students
+      .filter((student) => student.studentNo.length > 0)
+      .map((student) => [student.studentNo, student]),
+  );
+  const studentByName = new Map(
+    classState.students
+      .filter((student) => student.studentNo.length === 0)
+      .map((student) => [student.name, student]),
+  );
+  const constraintByStudent = new Map(
+    classState.constraints.map((constraint) => [constraint.studentId, constraint]),
+  );
+  const assignmentByStudentNo = new Map(plan.assignments.map((item) => [item.studentNo, item]));
+
+  if (classState.config.luckUpperLimit !== payload.luckUpperLimit)
+    reasons.push("班级的正向上限与凭证不一致");
+  if (classState.config.luckLowerLimit !== payload.luckLowerLimit)
+    reasons.push("班级的负向下限与凭证不一致");
+
+  for (const student of classState.students.filter((item) => item.isActive)) {
+    const assignment =
+      (studentByNo.get(student.studentNo) ?? studentByName.get(student.name))
+        ? assignmentByStudentNo.get(student.studentNo)
+        : undefined;
+    const planItem = assignment && assignmentByStudentNo.get(assignment.studentNo);
+
+    if (!planItem) {
+      reasons.push(`在班学生 ${student.name} 不在本轮排座名单里`);
+      continue;
+    }
+
+    if (planItem.name !== student.name) reasons.push(`学号 ${student.studentNo} 的姓名被改过`);
+    if (planItem.studentNo !== student.studentNo) reasons.push(`学生 ${student.name} 的学号被改过`);
+
+    const constraint = constraintByStudent.get(student.id);
+    const skipAccumulation =
+      student.isActive &&
+      (constraint?.ignoreScoreInCum === true ||
+        (constraint != null && classState.config.constrainedStudentsSkipAccumulation));
+
+    const expected = skipAccumulation
+      ? planItem.cumulativeBefore
+      : planItem.cumulativeBefore + planItem.seatScore;
+
+    if (student.cumulativeScore !== expected)
+      reasons.push(
+        `${student.name} 的累计分 ${student.cumulativeScore} 与本轮结算结果 ${expected} 不一致`,
+      );
+  }
+
+  return check(
+    "roster-consistency",
+    "名单与累计分",
+    reasons.length === 0,
+    reasons.length === 0 ? "名单、阈值与累计分与本轮结果一致" : reasons.slice(0, 3).join("；"),
   );
 }
 
@@ -380,6 +456,7 @@ export async function verifySeatPackage(
   checks.push(
     comparePlanWithPayload(seatPackage.lastRound.plan, payload, seatPackage.class.config),
   );
+  checks.push(checkRosterConsistency(seatPackage, payload));
 
   return {
     ok: checks.every((item) => item.passed),

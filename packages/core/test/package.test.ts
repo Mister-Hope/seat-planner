@@ -52,8 +52,20 @@ async function createPackageFixture(): Promise<SeatPackage> {
     board: classState.board,
   });
   const credential = await issueLocalCredential(payload);
+  // 确认采纳后累计分会结算，导出的数据包必须是结算后的班级状态
+  const settledStudents = classState.students.map((student) => {
+    const assignment = result.plan.assignments.find((item) => item.studentId === student.id);
 
-  return createSeatPackage(classState, { plan: result.plan, credential });
+    if (!assignment) return student;
+
+    return {
+      ...student,
+      cumulativeScore: assignment.cumulativeBefore + assignment.seatScore,
+    };
+  });
+  const settled: ClassState = { ...classState, students: settledStudents };
+
+  return createSeatPackage(settled, { plan: result.plan, credential });
 }
 
 describe("数据包导出/导入", () => {
@@ -167,6 +179,71 @@ describe("数据包防篡改校验", () => {
     const result = await verifySeatPackage(remapped);
 
     expect(result.ok).toBe(true);
+  });
+
+  it("修改名单姓名、累计分或阈值会被检出", async () => {
+    const seatPackage = await createPackageFixture();
+    const renamed = structuredClone(seatPackage);
+
+    renamed.class.students[0]!.name = "冒名顶替";
+
+    const renamedResult = await verifySeatPackage(renamed);
+
+    expect(renamedResult.ok).toBe(false);
+    expect(renamedResult.checks.find((check) => check.id === "roster-consistency")?.passed).toBe(
+      false,
+    );
+
+    const scored = structuredClone(seatPackage);
+
+    scored.class.students[0]!.cumulativeScore = 999;
+
+    const scoredResult = await verifySeatPackage(scored);
+
+    expect(scoredResult.ok).toBe(false);
+
+    const limits = structuredClone(seatPackage);
+
+    limits.class.config.luckUpperLimit = 99;
+
+    const limitsResult = await verifySeatPackage(limits);
+
+    expect(limitsResult.ok).toBe(false);
+    expect(limitsResult.checks.find((check) => check.id === "roster-consistency")?.passed).toBe(
+      false,
+    );
+  });
+
+  it("把两格改成同一坐标会被棋盘校验检出", async () => {
+    const seatPackage = await createPackageFixture();
+    const duplicated = structuredClone(seatPackage);
+    const first = duplicated.class.board.cells[0]!;
+    const second = duplicated.class.board.cells[1]!;
+
+    second.row = first.row;
+    second.col = first.col;
+
+    expect(() => parseSeatPackage(serializeSeatPackage(duplicated))).toThrow(/同一位置/);
+
+    // 绕过文件解析、直接改内存对象：交叉校验也必须拒绝
+    const result = await verifySeatPackage(duplicated);
+
+    expect(result.ok).toBe(false);
+    expect(result.checks.find((check) => check.id === "board-consistency")?.passed).toBe(false);
+  });
+
+  it("排座时间被改 1 秒会被检出", async () => {
+    const seatPackage = await createPackageFixture();
+    const tampered = structuredClone(seatPackage);
+
+    tampered.lastRound!.plan.generatedAt = new Date(
+      Date.parse(tampered.lastRound!.plan.generatedAt) + 1000,
+    ).toISOString();
+
+    const result = await verifySeatPackage(tampered);
+
+    expect(result.ok).toBe(false);
+    expect(result.checks.find((check) => check.id === "round-consistency")?.passed).toBe(false);
   });
 
   it("棋盘或排座结果缺失时返回结构失败而不是抛异常", async () => {

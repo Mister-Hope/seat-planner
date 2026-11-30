@@ -91,7 +91,14 @@ export function parseSeatPackage(text: string): SeatPackage {
         `数据包棋盘里有非法格子（第 ${String((cell as { row?: unknown }).row)} 排第 ${String((cell as { col?: unknown }).col)} 列：行列越界、不是座位或分值不在 -2~2）`,
       );
 
-    if (cell.isSeat) seatIds.add(`r${cell.row}c${cell.col}`);
+    if (cell.isSeat) {
+      const seatId = `r${cell.row}c${cell.col}`;
+
+      if (seatIds.has(seatId))
+        fail(`数据包棋盘里有两格同一位置（${seatId}），文件可能被手工修改过`);
+
+      seatIds.add(seatId);
+    }
   }
 
   const studentIds = new Set<string>();
