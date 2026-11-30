@@ -394,11 +394,24 @@ export const useSeatStore = defineStore("seat", () => {
     mode: "overwrite" | "copy",
   ): Promise<void> {
     const source = structuredClone(seatPackage.class);
+    // 学生 id 是全局主键：复制成新班级时必须重新生成，否则会和原班级的行撞主键
+    // （桌面端 SQLite 直接报 UNIQUE constraint failed）。限制与历史分配里的 studentId 同步换新。
+    const idMap = new Map<string, string>();
 
     if (mode === "copy") {
       source.config.id = globalThis.crypto.randomUUID();
       source.config.name = `${source.config.name} (副本)`;
       source.config.createdAt = new Date().toISOString();
+
+      for (const student of source.students) {
+        const nextId = globalThis.crypto.randomUUID();
+        idMap.set(student.id, nextId);
+        student.id = nextId;
+      }
+
+      for (const constraint of source.constraints) {
+        constraint.studentId = idMap.get(constraint.studentId) ?? constraint.studentId;
+      }
     }
 
     source.config.updatedAt = new Date().toISOString();
@@ -407,12 +420,24 @@ export const useSeatStore = defineStore("seat", () => {
     const { lastRound } = seatPackage;
 
     if (lastRound) {
+      const plan =
+        idMap.size === 0
+          ? lastRound.plan
+          : {
+              ...lastRound.plan,
+              classId: source.config.id,
+              assignments: lastRound.plan.assignments.map((assignment) => ({
+                ...assignment,
+                studentId: idMap.get(assignment.studentId) ?? assignment.studentId,
+              })),
+            };
+
       await adapter.saveSession({
         id: globalThis.crypto.randomUUID(),
         classId: source.config.id,
-        round: lastRound.plan.round,
-        createdAt: lastRound.plan.generatedAt,
-        plan: lastRound.plan,
+        round: plan.round,
+        createdAt: plan.generatedAt,
+        plan,
         credential: lastRound.credential,
         config: { ...source.config },
       });
