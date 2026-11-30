@@ -172,11 +172,13 @@ export const useSeatStore = defineStore("seat", () => {
     if (classState.value == null && classes.value[0]) await selectClass(classes.value[0].id);
   }
 
+  /** 统一的落盘入口：所有会改变班级数据的操作都走这里。 顺带丢弃旧排座预览——改了名单/棋盘/规则之后，上一份预览已经不是当前配置的结果， 必须重新「开始排座」，否则会拿过期结果去「确认采纳」。 */
   async function persist(): Promise<void> {
     const state = classState.value;
 
     if (!state) return;
 
+    preview.value = null;
     state.config.updatedAt = new Date().toISOString();
     await adapter.saveClass(state);
     await refreshClasses();
@@ -374,6 +376,7 @@ export const useSeatStore = defineStore("seat", () => {
       return value === undefined ? student : { ...student, cumulativeScore: value };
     });
     state.config.currentRound = latest.round;
+    credential.value = null;
     await adapter.deleteSession(latest.id);
     await persist();
     sessions.value = await adapter.listSessions(state.config.id);
@@ -394,43 +397,52 @@ export const useSeatStore = defineStore("seat", () => {
     mode: "overwrite" | "copy",
   ): Promise<void> {
     const source = structuredClone(seatPackage.class);
-    // 学生 id 是全局主键：复制成新班级时必须重新生成，否则会和原班级的行撞主键
-    // （桌面端 SQLite 直接报 UNIQUE constraint failed）。限制与历史分配里的 studentId 同步换新。
-    const idMap = new Map<string, string>();
+    const currentId = classState.value?.config.id;
+    const now = new Date().toISOString();
 
-    if (mode === "copy") {
+    // 「覆盖」= 把当前班级的数据整体换成数据包里的（保留当前班级 id），
+    // 不是按数据包里的 id 再建一个同名班级——那样会悄悄多出一个班级。
+    if (mode === "overwrite" && currentId) {
+      source.config.id = currentId;
+
+      // 名单已经换掉，旧轮次的历史与累计分对不上，先清空该班历史
+      const staleSessions = await adapter.listSessions(currentId);
+
+      await Promise.all(staleSessions.map((session) => adapter.deleteSession(session.id)));
+    } else if (mode === "copy") {
       source.config.id = globalThis.crypto.randomUUID();
       source.config.name = `${source.config.name} (副本)`;
-      source.config.createdAt = new Date().toISOString();
-
-      for (const student of source.students) {
-        const nextId = globalThis.crypto.randomUUID();
-        idMap.set(student.id, nextId);
-        student.id = nextId;
-      }
-
-      for (const constraint of source.constraints) {
-        constraint.studentId = idMap.get(constraint.studentId) ?? constraint.studentId;
-      }
+      source.config.createdAt = now;
     }
 
-    source.config.updatedAt = new Date().toISOString();
+    // 学生 id 是全局主键：导入时一律重新生成，避免与原班级或其它班级的行撞主键
+    // （桌面端 SQLite 会直接报 UNIQUE constraint failed）。限制与历史分配里的 studentId 同步换新。
+    const idMap = new Map<string, string>();
+
+    for (const student of source.students) {
+      const nextId = globalThis.crypto.randomUUID();
+
+      idMap.set(student.id, nextId);
+      student.id = nextId;
+    }
+
+    for (const constraint of source.constraints)
+      constraint.studentId = idMap.get(constraint.studentId) ?? constraint.studentId;
+
+    source.config.updatedAt = now;
     await adapter.saveClass(source);
 
     const { lastRound } = seatPackage;
 
     if (lastRound) {
-      const plan =
-        idMap.size === 0
-          ? lastRound.plan
-          : {
-              ...lastRound.plan,
-              classId: source.config.id,
-              assignments: lastRound.plan.assignments.map((assignment) => ({
-                ...assignment,
-                studentId: idMap.get(assignment.studentId) ?? assignment.studentId,
-              })),
-            };
+      const plan = {
+        ...lastRound.plan,
+        classId: source.config.id,
+        assignments: lastRound.plan.assignments.map((assignment) => ({
+          ...assignment,
+          studentId: idMap.get(assignment.studentId) ?? assignment.studentId,
+        })),
+      };
 
       await adapter.saveSession({
         id: globalThis.crypto.randomUUID(),
