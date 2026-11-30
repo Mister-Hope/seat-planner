@@ -1,0 +1,19 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.DS_Store
+*.local
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Electron 打包产物与「Web 构建产物副本」
+packages/electron/web-dist/
+packages/electron/release/
+packages/electron/.cache/
+
+# 本地导出/临时文件（含学生姓名，绝不入库）
+inputs/
+out/
+tmp/

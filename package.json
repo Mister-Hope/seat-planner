@@ -1,0 +1,48 @@
+{
+  "name": "seat-planner",
+  "version": "0.0.0",
+  "private": true,
+  "description": "公平排座系统：核心算法包 + Web 应用 + Electron 桌面端 + 可选时间戳签章 Worker",
+  "license": "LicenseRef-Proprietary-NonCommercial",
+  "type": "module",
+  "scripts": {
+    "build": "pnpm -r --filter './packages/*' --if-present build",
+    "commit:verify": "node scripts/verifyCommit.ts",
+    "desktop:build:mac": "pnpm --filter @seat/electron build:mac",
+    "desktop:build:win": "pnpm --filter @seat/electron build:win",
+    "desktop:dev": "pnpm --filter @seat/electron dev",
+    "dev": "pnpm --filter @seat/ui dev",
+    "lint": "oxlint --fix && oxfmt",
+    "lint:check": "oxlint && oxfmt --check",
+    "prepare": "husky",
+    "test": "vitest run && pnpm --filter @seat/electron test",
+    "test:watch": "vitest",
+    "typecheck": "pnpm -r --filter './packages/*' --if-present typecheck",
+    "verify": "pnpm lint:check && pnpm typecheck && pnpm test && pnpm build"
+  },
+  "devDependencies": {
+    "@mr-hope/verify-commit-message": "0.1.1",
+    "@types/node": "^26.6.5",
+    "@vitejs/plugin-vue": "^6.0.10",
+    "@vue/test-utils": "^2.4.6",
+    "@vue/tsconfig": "^0.9.1",
+    "husky": "^9.1.7",
+    "jsdom": "^30.1.2",
+    "nano-staged": "^1.0.2",
+    "oxc-config-hope": "^0.3.15",
+    "oxfmt": "^0.73.0",
+    "oxlint": "^1.87.0",
+    "oxlint-tsgolint": "^7.0.2004",
+    "tsdown": "^0.23.7",
+    "typescript": "~6.0.3",
+    "vitest": "^5.0.4"
+  },
+  "nano-staged": {
+    "**/*": "oxfmt --no-error-on-unmatched-pattern",
+    "*.{js,mjs,ts,vue}": "oxlint --fix"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "packageManager": "pnpm@12.18.0"
+}

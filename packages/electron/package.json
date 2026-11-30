@@ -1,0 +1,26 @@
+{
+  "name": "@seat/electron",
+  "version": "0.0.0",
+  "private": true,
+  "description": "公平排座桌面端：Electron 主进程 + SQLite 自动归档 + 历史轮次回看/回滚",
+  "type": "module",
+  "main": "src/main.mjs",
+  "scripts": {
+    "build": "node scripts/prepare-web.mjs --skip-build",
+    "build:mac": "node scripts/build.mjs --mac",
+    "build:win": "node scripts/build.mjs --win",
+    "dev": "node scripts/dev.mjs",
+    "prepare-web": "node scripts/prepare-web.mjs",
+    "test": "node --test test/*.test.mjs",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "sql.js": "^1.17.0"
+  },
+  "devDependencies": {
+    "@seat/ui": "workspace:*",
+    "electron": "^45.0.0",
+    "electron-builder": "^26.0.0",
+    "typescript": "~6.0.3"
+  }
+}

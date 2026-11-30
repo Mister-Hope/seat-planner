@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    // core 同时跑在浏览器与 Node/Worker：WebCrypto 的类型来自 DOM lib，
+    // 但没有 DOM 元素相关代码（oxlint 会拦住误用的 window/document）。
+    "lib": ["ES2023", "DOM"]
+  },
+  "include": ["src/**/*.ts", "test/**/*.ts", "tsdown.config.ts"]
+}

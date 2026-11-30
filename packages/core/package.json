@@ -1,0 +1,31 @@
+{
+  "name": "@seat/core",
+  "version": "0.0.0",
+  "private": true,
+  "description": "公平排座算法内核：类型、约束预检、最小费用最大流求解、Excel 智能导入/导出、凭证规范化与 Ed25519 校验",
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@noble/ed25519": "^3.2.0",
+    "xlsx": "file:../../vendor/xlsx-0.20.3.tgz"
+  },
+  "devDependencies": {
+    "tsdown": "^0.23.7",
+    "typescript": "~6.0.3"
+  }
+}
