@@ -88,6 +88,9 @@ function normalizeCell(value: unknown): string {
   return "";
 }
 
+/** 「序号」「编号」「no」「id」这类表头在真实名单里常常是行号而不是学号。 它们仍然可以兜底认成学号（没有真正的学号列时），但分数要压低， 保证同一张表里出现「学号」列时优先选它。 */
+const WEAK_STUDENT_NO_SYNONYMS = new Set(["序号", "编号", "no", "id"]);
+
 function matchField(header: string): { field: ImportField; score: number } | null {
   const normalized = normalizeHeader(header);
 
@@ -106,6 +109,8 @@ function matchField(header: string): { field: ImportField; score: number } | nul
       if (normalized === target) score = 100 + target.length;
       else if (target.length >= 2 && normalized.includes(target)) score = target.length;
       else if (normalized.length >= 2 && target.includes(normalized)) score = normalized.length;
+
+      if (score > 0 && WEAK_STUDENT_NO_SYNONYMS.has(synonym)) score -= 60;
 
       if (score > 0 && (!best || score > best.score)) best = { field, score };
     }

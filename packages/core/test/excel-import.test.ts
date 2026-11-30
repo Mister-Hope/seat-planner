@@ -18,6 +18,22 @@ function workbookArray(rows: unknown[][]): ArrayBuffer {
 }
 
 describe("excel 智能导入", () => {
+  it("同表同时有「序号」和「学号」时选学号列", () => {
+    const data = workbookArray([
+      ["序号", "姓名", "学号", "幸运分"],
+      [1, "张三", "2026001", 2],
+      [2, "李四", "2026002", -1],
+    ]);
+    const parsed = analyzeStudentWorkbook(data);
+
+    expect(parsed.mapping.name).toBe(1);
+    expect(parsed.mapping.studentNo).toBe(2);
+
+    const result = extractStudentRows(parsed);
+
+    expect(result.students.map((student) => student.studentNo)).toEqual(["2026001", "2026002"]);
+  });
+
   it("跳过合并大标题，按同义词识别表头", () => {
     const data = workbookArray([
       ["三年级（1）班 学生名单"],
