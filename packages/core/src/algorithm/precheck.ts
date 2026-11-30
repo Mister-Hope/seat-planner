@@ -106,6 +106,9 @@ export function precheckSeating(input: PrecheckInput): PrecheckResult {
     fixedOwners.set(fixedSeatId, owners);
   }
 
+  // 固定座位从公共池移除：其他人的候选集不能再包含它（README「不参与他人随机」）
+  const reservedSeatIds = new Set(fixedOwners.keys());
+
   for (const [seatId, studentIds] of fixedOwners) {
     if (studentIds.length <= 1) continue;
 
@@ -133,7 +136,11 @@ export function precheckSeating(input: PrecheckInput): PrecheckResult {
       continue;
     }
 
-    const candidates = candidateSeatsForConstraint(constraint, input.board);
+    const candidates = candidateSeatsForConstraint(constraint, input.board).filter((seat) => {
+      const seatId = `r${seat.row}c${seat.col}`;
+
+      return !reservedSeatIds.has(seatId) || seatId === constraint?.fixedSeatId;
+    });
     const seatIds = candidates.map((seat) => `r${seat.row}c${seat.col}`);
 
     seatIdsByStudent.set(student.id, seatIds);
@@ -145,9 +152,15 @@ export function precheckSeating(input: PrecheckInput): PrecheckResult {
         code: "NO_AVAILABLE_SEAT",
         studentIds: [student.id],
         message:
-          constraint && describeConstraint(constraint, input.board)
-            ? `${student.name} 的限制条件（${describeConstraint(constraint, input.board)}）没有任何可用座位`
-            : `${student.name} 没有可用座位：棋盘上没有任何可用格`,
+          constraint?.fixedSeatId != null || fixedOwners.size > 0
+            ? `${student.name} 的限制条件在扣除他人固定座位后没有可用座位${
+                constraint && describeConstraint(constraint, input.board)
+                  ? `（${describeConstraint(constraint, input.board)}）`
+                  : ""
+              }`
+            : constraint && describeConstraint(constraint, input.board)
+              ? `${student.name} 的限制条件（${describeConstraint(constraint, input.board)}）没有任何可用座位`
+              : `${student.name} 没有可用座位：棋盘上没有任何可用格`,
       });
     }
   }

@@ -121,6 +121,27 @@ describe("预检：容量", () => {
     expect(result.errors[0]?.studentIds).toHaveLength(3);
   });
 
+  it("固定座位从公共池移除，别人不能再把它当候选", () => {
+    const board = makeBoard(1, 2);
+    const [first, second] = students;
+
+    const result = precheckSeating({
+      config: makeConfig({ rows: 1, cols: 2 }),
+      board,
+      students: [first!, second!],
+      constraints: [
+        makeConstraint(first!.id, { fixedSeatId: "r1c1" }),
+        makeConstraint(second!.id, { rowMin: 1, rowMax: 1, colMin: 1, colMax: 1 }),
+      ],
+    });
+
+    expect(result.ok).toBe(false);
+    // 报「该生没有可用座位」而不是「两人抢一个座位」：r1c1 已经被固定座位锁定
+    expect(result.errors.map((error) => error.code)).toEqual(["NO_AVAILABLE_SEAT"]);
+    expect(result.errors[0]?.studentIds).toEqual([second!.id]);
+    expect(result.seatIdsByStudent.get(first!.id)).toEqual(["r1c1"]);
+  });
+
   it("有解时返回候选集", () => {
     const result = precheckSeating({
       config: makeConfig(),
