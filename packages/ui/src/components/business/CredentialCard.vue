@@ -1,0 +1,114 @@
+<script setup lang="ts">
+import { computed, ref } from "vue";
+import { toast } from "vue-sonner";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { formatDateTime } from "@/lib/format";
+import { CheckCircle2, ClipboardCopy, ShieldAlert, ShieldCheck } from "@lucide/vue";
+import type { SeatingCredential } from "@seat/core";
+
+const props = defineProps<{ credential: SeatingCredential }>();
+
+const copied = ref("");
+
+const isWorker = computed(() => props.credential.authority === "worker");
+
+async function copy(text: string, label: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+    copied.value = label;
+    toast.success(`已复制${label}`);
+    setTimeout(() => {
+      copied.value = "";
+    }, 1500);
+  } catch {
+    toast.error("复制失败，请手动选择文本复制");
+  }
+}
+</script>
+
+<template>
+  <Card>
+    <CardHeader class="gap-1">
+      <CardTitle class="flex items-center gap-2 text-base">
+        <ShieldCheck class="size-4 text-emerald-600" />
+        排座凭证
+      </CardTitle>
+      <CardDescription>
+        凭证覆盖班级、轮次、全部座位与名单，任何一处被改动都会导致校验失败。
+      </CardDescription>
+    </CardHeader>
+    <CardContent class="grid gap-3">
+      <div class="flex flex-wrap items-center gap-2">
+        <Badge :variant="isWorker ? 'default' : 'secondary'">
+          {{ isWorker ? "Worker 权威签章" : "本地时间签发" }}
+        </Badge>
+        <Badge variant="outline">第 {{ credential.payload.round }} 轮</Badge>
+        <Badge variant="outline">{{ credential.payload.className }}</Badge>
+        <Badge v-if="isWorker" variant="outline" class="gap-1">
+          <CheckCircle2 class="size-3" />
+          Ed25519 已签名
+        </Badge>
+        <Badge v-else variant="outline" class="gap-1 text-amber-700">
+          <ShieldAlert class="size-3" />
+          离线降级
+        </Badge>
+      </div>
+
+      <div class="grid gap-2 text-sm">
+        <div class="flex items-center justify-between gap-2 rounded-md border p-3">
+          <span class="text-muted-foreground">权威时间</span>
+          <span class="font-mono text-xs">{{ formatDateTime(credential.authorityTimeIso) }}</span>
+        </div>
+        <div class="flex items-center justify-between gap-2 rounded-md border p-3">
+          <span class="text-muted-foreground">短校验码</span>
+          <span class="font-mono text-lg font-semibold tracking-[0.2em]">
+            {{ credential.shortCode }}
+          </span>
+        </div>
+        <div class="grid gap-1 rounded-md border p-3">
+          <span class="text-muted-foreground">SHA-256</span>
+          <div class="flex items-start gap-2">
+            <code class="break-all font-mono text-[11px] leading-relaxed">{{
+              credential.proofHash
+            }}</code>
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label="复制 SHA-256"
+              @click="copy(credential.proofHash, ' SHA-256')"
+            >
+              <ClipboardCopy />
+            </Button>
+          </div>
+        </div>
+        <div v-if="credential.signature" class="grid gap-1 rounded-md border p-3">
+          <span class="text-muted-foreground">Ed25519 签名</span>
+          <code class="break-all font-mono text-[11px] leading-relaxed">{{
+            credential.signature
+          }}</code>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap gap-2">
+        <Button variant="outline" size="sm" @click="copy(credential.shortCode, '校验码')">
+          <ClipboardCopy />
+          复制校验码
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          @click="copy(JSON.stringify(credential), '完整凭证 JSON')"
+        >
+          <ClipboardCopy />
+          复制完整凭证
+        </Button>
+        <span v-if="copied" class="self-center text-xs text-muted-foreground"
+          >已复制{{ copied }}</span
+        >
+      </div>
+    </CardContent>
+  </Card>
+</template>

@@ -1,0 +1,300 @@
+<script setup lang="ts">
+import { storeToRefs } from "pinia";
+import { computed, ref, watch } from "vue";
+import { toast } from "vue-sonner";
+
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { formatScore } from "@/lib/format";
+import { useSeatStore } from "@/stores/seat";
+import type { StudentConstraint } from "@seat/core";
+import { SEAT_SCORE_VALUES, listSeats } from "@seat/core";
+
+const props = defineProps<{
+  open: boolean;
+  studentId?: string;
+}>();
+
+const emit = defineEmits<{
+  "update:open": [value: boolean];
+  saved: [];
+}>();
+
+const store = useSeatStore();
+const { classState, activeStudents } = storeToRefs(store);
+
+const targetStudentId = ref("");
+const reason = ref("");
+const fixedSeatId = ref("");
+const rowMin = ref("");
+const rowMax = ref("");
+const colMin = ref("");
+const colMax = ref("");
+const scoreMin = ref("");
+const scoreMax = ref("");
+const ignoreScoreInCum = ref(false);
+const error = ref("");
+const busy = ref(false);
+
+const seats = computed(() => (classState.value ? listSeats(classState.value.board) : []));
+
+const currentConstraint = computed<StudentConstraint | undefined>(() =>
+  classState.value?.constraints.find((item) => item.studentId === targetStudentId.value),
+);
+
+const fixedSeatValue = computed(() => fixedSeatId.value || "none");
+
+function reset(): void {
+  targetStudentId.value = props.studentId ?? "";
+  const constraint = classState.value?.constraints.find(
+    (item) => item.studentId === targetStudentId.value,
+  );
+
+  reason.value = constraint?.reason ?? "";
+  fixedSeatId.value = constraint?.fixedSeatId ?? "";
+  rowMin.value = constraint?.rowMin == null ? "" : String(constraint.rowMin);
+  rowMax.value = constraint?.rowMax == null ? "" : String(constraint.rowMax);
+  colMin.value = constraint?.colMin == null ? "" : String(constraint.colMin);
+  colMax.value = constraint?.colMax == null ? "" : String(constraint.colMax);
+  scoreMin.value = constraint?.scoreMin == null ? "" : String(constraint.scoreMin);
+  scoreMax.value = constraint?.scoreMax == null ? "" : String(constraint.scoreMax);
+  ignoreScoreInCum.value = constraint?.ignoreScoreInCum ?? false;
+  error.value = "";
+}
+
+watch(
+  () => props.open,
+  (open) => {
+    if (open) reset();
+  },
+);
+
+watch(targetStudentId, () => {
+  if (props.open) reset();
+});
+
+function numberOrNull(value: string): number | null {
+  if (value.trim().length === 0) return null;
+
+  const parsed = Number(value);
+
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function scoreOrNull(value: string): number | null {
+  const parsed = numberOrNull(value);
+
+  return parsed != null && (SEAT_SCORE_VALUES as readonly number[]).includes(parsed)
+    ? parsed
+    : null;
+}
+
+async function submit(): Promise<void> {
+  error.value = "";
+
+  if (!targetStudentId.value) {
+    error.value = "请选择学生";
+    return;
+  }
+
+  const rowMinValue = numberOrNull(rowMin.value);
+  const rowMaxValue = numberOrNull(rowMax.value);
+  const colMinValue = numberOrNull(colMin.value);
+  const colMaxValue = numberOrNull(colMax.value);
+  const scoreMinValue = scoreOrNull(scoreMin.value);
+  const scoreMaxValue = scoreOrNull(scoreMax.value);
+
+  if (rowMinValue != null && rowMaxValue != null && rowMinValue > rowMaxValue) {
+    error.value = "行区间起点不能大于终点";
+    return;
+  }
+
+  if (colMinValue != null && colMaxValue != null && colMinValue > colMaxValue) {
+    error.value = "列区间起点不能大于终点";
+    return;
+  }
+
+  if (scoreMinValue != null && scoreMaxValue != null && scoreMinValue > scoreMaxValue) {
+    error.value = "分值区间起点不能大于终点";
+    return;
+  }
+
+  const mode: StudentConstraint["mode"] = fixedSeatId.value ? "fixed" : "range";
+
+  busy.value = true;
+
+  try {
+    await store.saveConstraint({
+      studentId: targetStudentId.value,
+      reason: reason.value.trim(),
+      mode,
+      fixedSeatId: fixedSeatId.value || null,
+      rowMin: rowMinValue,
+      rowMax: rowMaxValue,
+      colMin: colMinValue,
+      colMax: colMaxValue,
+      scoreMin: scoreMinValue,
+      scoreMax: scoreMaxValue,
+      ignoreScoreInCum: ignoreScoreInCum.value,
+    });
+    toast.success("个性化限制已保存");
+    emit("saved");
+    emit("update:open", false);
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : "保存失败";
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function remove(): Promise<void> {
+  if (!targetStudentId.value) return;
+
+  await store.removeConstraint(targetStudentId.value);
+  toast.success("已移除限制");
+  emit("saved");
+  emit("update:open", false);
+}
+</script>
+
+<template>
+  <Dialog :open="open" @update:open="emit('update:open', $event)">
+    <DialogContent class="max-w-xl">
+      <DialogHeader>
+        <DialogTitle>个性化限制</DialogTitle>
+        <DialogDescription>
+          四个维度可组合：备注、固定座位、行列区间、分值区间。设置固定座位或分值区间后，该生本轮完全豁免幸运度上下限。
+        </DialogDescription>
+      </DialogHeader>
+
+      <div class="grid max-h-[60vh] gap-4 overflow-y-auto pr-1">
+        <div class="grid gap-1.5">
+          <Label class="text-xs">学生</Label>
+          <select
+            v-model="targetStudentId"
+            class="h-9 w-full rounded-md border border-input bg-transparent px-2 text-sm"
+            :disabled="Boolean(props.studentId)"
+          >
+            <option value="" disabled>选择学生</option>
+            <option v-for="student in activeStudents" :key="student.id" :value="student.id">
+              {{ student.name }}（{{ student.studentNo || "无学号" }}）
+            </option>
+          </select>
+        </div>
+
+        <div class="grid gap-1.5">
+          <Label class="text-xs">事由 / 备注</Label>
+          <Input v-model="reason" placeholder="例如：视力矫正需要前排" />
+        </div>
+
+        <div class="grid gap-1.5">
+          <Label class="text-xs">固定座位</Label>
+          <select
+            :value="fixedSeatValue"
+            class="h-9 w-full rounded-md border border-input bg-transparent px-2 text-sm"
+            @change="
+              (event) =>
+                (fixedSeatId =
+                  (event.target as HTMLSelectElement).value === 'none'
+                    ? ''
+                    : (event.target as HTMLSelectElement).value)
+            "
+          >
+            <option value="none">不固定</option>
+            <option
+              v-for="seat in seats"
+              :key="`r${seat.row}c${seat.col}`"
+              :value="`r${seat.row}c${seat.col}`"
+            >
+              第 {{ seat.row }} 排第 {{ seat.col }} 列 · {{ formatScore(seat.score) }} 分
+            </option>
+          </select>
+          <p class="text-xs text-muted-foreground">
+            固定座位会从公共池移除，其他学生不再竞争该座位。
+          </p>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div class="grid gap-1.5">
+            <Label class="text-xs">行区间（起）</Label>
+            <Input v-model="rowMin" type="number" min="1" max="20" placeholder="不限" />
+          </div>
+          <div class="grid gap-1.5">
+            <Label class="text-xs">行区间（止）</Label>
+            <Input v-model="rowMax" type="number" min="1" max="20" placeholder="不限" />
+          </div>
+          <div class="grid gap-1.5">
+            <Label class="text-xs">列区间（起）</Label>
+            <Input v-model="colMin" type="number" min="1" max="20" placeholder="不限" />
+          </div>
+          <div class="grid gap-1.5">
+            <Label class="text-xs">列区间（止）</Label>
+            <Input v-model="colMax" type="number" min="1" max="20" placeholder="不限" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div class="grid gap-1.5">
+            <Label class="text-xs">座位分值区间（低）</Label>
+            <select
+              v-model="scoreMin"
+              class="h-9 w-full rounded-md border border-input bg-transparent px-2 text-sm"
+            >
+              <option value="">不限</option>
+              <option v-for="score in SEAT_SCORE_VALUES" :key="score" :value="String(score)">
+                {{ formatScore(score) }}
+              </option>
+            </select>
+          </div>
+          <div class="grid gap-1.5">
+            <Label class="text-xs">座位分值区间（高）</Label>
+            <select
+              v-model="scoreMax"
+              class="h-9 w-full rounded-md border border-input bg-transparent px-2 text-sm"
+            >
+              <option value="">不限</option>
+              <option v-for="score in SEAT_SCORE_VALUES" :key="score" :value="String(score)">
+                {{ formatScore(score) }}
+              </option>
+            </select>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between rounded-md border p-3">
+          <div class="grid gap-0.5">
+            <Label class="text-sm">本轮不累计幸运分</Label>
+            <span class="text-xs text-muted-foreground"
+              >用于特殊照顾，本轮坐哪都不改变累计分。</span
+            >
+          </div>
+          <Switch v-model="ignoreScoreInCum" />
+        </div>
+
+        <p v-if="error" class="text-sm text-destructive">{{ error }}</p>
+      </div>
+
+      <DialogFooter class="gap-2">
+        <Button
+          v-if="currentConstraint"
+          variant="outline"
+          class="mr-auto text-destructive"
+          @click="remove"
+        >
+          移除限制
+        </Button>
+        <Button variant="outline" @click="emit('update:open', false)">取消</Button>
+        <Button :disabled="busy" @click="submit">保存</Button>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>
+</template>
