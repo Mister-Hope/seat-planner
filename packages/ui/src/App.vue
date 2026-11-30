@@ -121,7 +121,8 @@ function importPackage(): void {
               class="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-muted"
               @click="store.goToStep(item.step)"
             >
-              <StepperIndicator class="size-7 shrink-0 text-xs" />
+              <!-- Reka 默认渲染「Step N」，在 28px 的圆（size-7）里会折成两行；这里只显示步骤数字 -->
+              <StepperIndicator class="size-7 shrink-0 text-xs">{{ item.step }}</StepperIndicator>
               <span class="min-w-0">
                 <StepperTitle class="text-sm">{{ item.title }}</StepperTitle>
                 <span class="hidden text-xs text-muted-foreground sm:block">{{ item.hint }}</span>
