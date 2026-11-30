@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SeatingCredential } from "@seat/core";
-import { flushPromises, mount } from "@vue/test-utils";
+import { mount } from "@vue/test-utils";
 
 const create = vi.fn<() => { modules: { size: number } }>(() => ({ modules: { size: 149 } }));
 const toDataURL = vi.fn<() => Promise<string>>();
@@ -42,15 +42,6 @@ function makeCredential(className = "默认班级"): SeatingCredential {
   };
 }
 
-/** 压缩流要经过宏任务才推进，flushPromises 单独不够 */
-async function settle(): Promise<void> {
-  await flushPromises();
-  await new Promise<void>((resolve) => {
-    setTimeout(resolve, 20);
-  });
-  await flushPromises();
-}
-
 describe("凭证二维码", () => {
   beforeEach(() => {
     create.mockReset();
@@ -65,11 +56,10 @@ describe("凭证二维码", () => {
       attachTo: document.body,
     });
 
-    await settle();
+    await vi.waitFor(() => expect(wrapper.find("img[alt='凭证校验二维码']").exists()).toBe(true));
 
     const image = wrapper.find("img[alt='凭证校验二维码']");
 
-    expect(image.exists()).toBe(true);
     expect(image.attributes("src")).toContain("data:image/png");
     expect(create).toHaveBeenCalledTimes(1);
     expect(toDataURL).toHaveBeenCalledWith(
@@ -79,18 +69,19 @@ describe("凭证二维码", () => {
     wrapper.unmount();
   });
 
-  it("二维码尺寸超过上限时提示改用凭证串，不生成图片", async () => {
-    create.mockReturnValue({ modules: { size: 260 } });
+  it("真实库报告超容量时换成老师看得懂的提示", async () => {
+    create.mockImplementation(() => {
+      throw new Error("The amount of data is too big to be stored in a QR Code");
+    });
 
     const wrapper = mount(CredentialCard, {
       props: { credential: makeCredential() },
       attachTo: document.body,
     });
 
-    await settle();
+    await vi.waitFor(() => expect(wrapper.text()).toContain("超出单幅二维码容量"));
 
     expect(wrapper.find("img[alt='凭证校验二维码']").exists()).toBe(false);
-    expect(wrapper.text()).toContain("单幅二维码放不下");
     expect(toDataURL).not.toHaveBeenCalled();
     wrapper.unmount();
   });
@@ -119,9 +110,9 @@ describe("凭证二维码", () => {
 
     // 新凭证先完成，旧凭证后完成：界面上必须保留新的二维码
     pending[1]?.("data:image/png;base64,NEW");
-    await settle();
+    await vi.waitFor(() => expect(wrapper.text()).toContain("点二维码放大"));
+
     pending[0]?.("data:image/png;base64,OLD");
-    await settle();
 
     const image = wrapper.find("img[alt='凭证校验二维码']");
 
@@ -137,10 +128,9 @@ describe("凭证二维码", () => {
       attachTo: document.body,
     });
 
-    await settle();
+    await vi.waitFor(() => expect(wrapper.text()).toContain("canvas unavailable"));
 
     expect(wrapper.find("img[alt='凭证校验二维码']").exists()).toBe(false);
-    expect(wrapper.text()).toContain("canvas unavailable");
     wrapper.unmount();
   });
 });

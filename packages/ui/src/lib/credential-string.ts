@@ -41,6 +41,11 @@ export function decodeCredentialString(input: string): string | null {
 /** 压缩凭证串前缀：gzip + base64url，二维码用的就是这一份（比原始 Base64 小一个数量级） */
 export const COMPACT_CREDENTIAL_PREFIX = "seat-cred:v2:";
 
+/** 扫码/粘贴来的文本先做长度上限，避免超大输入把解压拖死 */
+const MAX_COMPACT_CHARS = 64 * 1024;
+/** 解压后的凭证 JSON 上限：100 人班级约 25 KB，留足余量后仍能挡住 zip bomb */
+const MAX_DECODED_BYTES = 4 * 1024 * 1024;
+
 function bytesToBase64Url(bytes: Uint8Array): string {
   const chunks: Uint8Array[] = [];
 
@@ -69,13 +74,21 @@ async function pipeBytes(
     },
   });
   const chunks: Uint8Array[] = [];
+  let total = 0;
 
   for await (const chunk of source.pipeThrough(
     transform as unknown as ReadableWritablePair<Uint8Array, Uint8Array>,
-  ))
-    chunks.push(chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk));
+  )) {
+    const bytes = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
 
-  const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+    total += bytes.length;
+
+    // 解压炸弹防护：超过上限立即中止，不再继续读取
+    if (total > MAX_DECODED_BYTES) throw new RangeError("凭证串解压后过大");
+
+    chunks.push(bytes);
+  }
+
   const merged = new Uint8Array(total);
   let offset = 0;
 
@@ -103,9 +116,13 @@ export function isCompactCredentialString(input: string): boolean {
 
 /** 解出压缩凭证串里的 JSON；格式不对时返回 null，由调用方按普通 Base64/JSON 处理 */
 export async function decodeCompactCredentialString(input: string): Promise<string | null> {
-  const body = input.trim().slice(COMPACT_CREDENTIAL_PREFIX.length);
+  const trimmed = input.trim();
 
-  if (body.length === 0) return null;
+  if (trimmed.length > MAX_COMPACT_CHARS) return null;
+
+  const body = trimmed.slice(COMPACT_CREDENTIAL_PREFIX.length);
+
+  if (body.length === 0 || /[^A-Za-z0-9\-_]/u.test(body)) return null;
 
   try {
     const decoded = decoder.decode(

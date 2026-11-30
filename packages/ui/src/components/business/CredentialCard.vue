@@ -27,13 +27,9 @@ const qrDialogOpen = ref(false);
 const qrDataUrl = ref("");
 const qrPending = ref(false);
 const qrError = ref("");
-const qrTooLarge = ref(false);
-const qrTextLength = ref(0);
-
-/** 每个二维码模块显示 3px、四周留 4 个模块静区；超过 720px 就认为单幅放不下 */
+/** 每个二维码模块显示 3px、四周留 4 个模块静区（版本 40 也只有 555px，弹窗放得下） */
 const QR_MODULE_PX = 3;
 const QR_MARGIN_MODULES = 4;
-const QR_MAX_CANVAS = 720;
 
 let qrRequestId = 0;
 
@@ -45,7 +41,6 @@ watch(
 
     qrDataUrl.value = "";
     qrError.value = "";
-    qrTooLarge.value = false;
     qrPending.value = true;
 
     try {
@@ -54,16 +49,9 @@ watch(
       // 快速切换轮次时，旧请求的结果不能覆盖新凭证
       if (requestId !== qrRequestId) return;
 
-      qrTextLength.value = text.length;
-
       const { default: QRCode } = await import("qrcode");
       const qr = QRCode.create(text, { errorCorrectionLevel: "M" });
       const width = (qr.modules.size + QR_MARGIN_MODULES * 2) * QR_MODULE_PX;
-
-      if (width > QR_MAX_CANVAS) {
-        qrTooLarge.value = true;
-        return;
-      }
 
       const dataUrl = await QRCode.toDataURL(text, {
         errorCorrectionLevel: "M",
@@ -73,8 +61,14 @@ watch(
 
       if (requestId === qrRequestId) qrDataUrl.value = dataUrl;
     } catch (cause) {
-      if (requestId === qrRequestId)
-        qrError.value = cause instanceof Error ? cause.message : "未知错误";
+      if (requestId !== qrRequestId) return;
+
+      const message = cause instanceof Error ? cause.message : "未知错误";
+
+      // qrcode 在超出容量时抛英文错误，这里换成老师看得懂的提示
+      qrError.value = message.includes("too big")
+        ? "凭证压缩后仍超出单幅二维码容量，请改用「复制凭证串」或导入 .seatpkg 校验"
+        : message;
     } finally {
       if (requestId === qrRequestId) qrPending.value = false;
     }
@@ -222,13 +216,8 @@ async function copy(text: string, label: string): Promise<void> {
             <span v-else-if="qrDataUrl">
               点二维码放大后用手机扫描，再把扫出的文本粘进「凭证真伪校验」即可离线核对。
             </span>
-            <span v-else-if="qrTooLarge">
-              这份凭证压缩后仍需
-              {{ qrTextLength }} 个字符，单幅二维码放不下，请改用「复制凭证串」或校验 .seatpkg。
-            </span>
-            <span v-else>
-              二维码生成失败{{ qrError ? `：${qrError}` : "" }}，请使用「复制凭证串」。
-            </span>
+            <span v-else-if="qrError">{{ qrError }}</span>
+            <span v-else>二维码生成失败，请使用「复制凭证串」。</span>
           </div>
         </div>
         <div class="grid gap-1 rounded-md border p-3">

@@ -1,3 +1,4 @@
+import QRCode from "qrcode";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -101,6 +102,32 @@ describe("压缩凭证串", () => {
     const second = await encodeCompactCredentialString(await credentialFor(40));
 
     expect(first).not.toBe(second);
+  });
+
+  it("40 人凭证的压缩串能用真实二维码库编码", async () => {
+    const compact = await encodeCompactCredentialString(await credentialFor(40));
+    const qr = QRCode.create(compact, { errorCorrectionLevel: "M" });
+
+    // 版本 40 的模块数是 177；能编码说明真实二维码确实放得下，而不是 mock 出来的
+    expect(qr.modules.size).toBeLessThanOrEqual(177);
+    expect(compact.length).toBeLessThanOrEqual(2331);
+  });
+
+  it("超长输入直接判失败，不去解压", async () => {
+    const huge = `seat-cred:v2:${"A".repeat(70_000)}`;
+
+    await expect(decodeCompactCredentialString(huge)).resolves.toBeNull();
+  });
+
+  it("含非 base64url 字符的串被拒绝", async () => {
+    await expect(decodeCompactCredentialString("seat-cred:v2:abc$def")).resolves.toBeNull();
+  });
+
+  it("解压后超过 4MB 上限时判失败（防解压炸弹）", async () => {
+    const bomb = await encodeCompactCredentialString({ payload: "x".repeat(5 * 1024 * 1024) });
+
+    expect(bomb.length).toBeLessThan(64 * 1024);
+    await expect(decodeCompactCredentialString(bomb)).resolves.toBeNull();
   });
 
   it("损坏的压缩串返回 null 而不是抛异常", async () => {
