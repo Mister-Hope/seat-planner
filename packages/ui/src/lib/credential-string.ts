@@ -26,6 +26,9 @@ const MAX_CREDENTIAL_CHARS = 64 * 1024;
 
 /** 不是 Base64（或解出来不是 JSON）时返回 null，由调用方按普通 JSON 处理 */
 export function decodeCredentialString(input: string): string | null {
+  // 超长输入直接拒绝：下面去空白会产生一份等长副本，先挡掉明显的巨型粘贴
+  if (input.length > MAX_CREDENTIAL_CHARS * 2) return null;
+
   const compact = input.trim().replaceAll(/\s/gu, "");
 
   if (compact.length > MAX_CREDENTIAL_CHARS) return null;
