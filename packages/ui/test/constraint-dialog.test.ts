@@ -252,6 +252,98 @@ describe("个性化限制对话框", () => {
     wrapper.unmount();
   });
 
+  it("固定座位已被别人锁定时给出提示，不保存", async () => {
+    const store = useSeatStore();
+    await store.initialize();
+    await store.importStudents(
+      [
+        { studentNo: "1001", name: "张三", gender: "男", note: "", cumulativeScore: 0 },
+        { studentNo: "1002", name: "李四", gender: "女", note: "", cumulativeScore: 0 },
+      ],
+      "replace",
+      "studentNo",
+    );
+    const [zhang, li] = store.activeStudents;
+
+    expect(zhang).toBeDefined();
+    expect(li).toBeDefined();
+
+    await store.saveConstraint({
+      studentId: zhang!.id,
+      reason: "视力矫正",
+      mode: "fixed",
+      fixedSeatId: "r1c1",
+      rowMin: null,
+      rowMax: null,
+      colMin: null,
+      colMax: null,
+      scoreMin: null,
+      scoreMax: null,
+      ignoreScoreInCum: false,
+    });
+
+    const wrapper = mount(ConstraintDialog, { props: { open: true }, attachTo: document.body });
+
+    await nextTick();
+    await chooseStudent("李四");
+    await pickFixedSeat("r1c1");
+    saveButton().click();
+    await nextTick();
+
+    expect(document.body.textContent).toContain("这个座位已被「张三」锁定为固定座位");
+    expect(store.classState?.constraints).toHaveLength(1);
+    wrapper.unmount();
+  });
+
+  it("搜索框支持方向键 + 回车选择学生", async () => {
+    const store = useSeatStore();
+    await store.initialize();
+    await store.importStudents(
+      [
+        { studentNo: "2001", name: "王一", gender: "男", note: "", cumulativeScore: 0 },
+        { studentNo: "2002", name: "王二", gender: "女", note: "", cumulativeScore: 0 },
+      ],
+      "replace",
+      "studentNo",
+    );
+
+    const wrapper = mount(ConstraintDialog, { props: { open: true }, attachTo: document.body });
+
+    await nextTick();
+
+    const trigger = [...document.querySelectorAll("button")].find((item) =>
+      item.textContent?.includes("选择学生"),
+    );
+
+    expect(trigger).toBeDefined();
+    trigger!.click();
+    await flushPromises();
+    await nextTick();
+
+    const search = document.querySelector<HTMLInputElement>('input[role="combobox"]');
+
+    expect(search).not.toBeNull();
+    search!.value = "王";
+    search!.dispatchEvent(new Event("input"));
+    await nextTick();
+
+    const options = [...document.querySelectorAll('[role="option"]')];
+
+    expect(options).toHaveLength(2);
+    // 搜索后默认高亮第一项
+    expect(options[0]?.getAttribute("aria-selected")).toBe("true");
+
+    search!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    await nextTick();
+    expect(options[1]?.getAttribute("aria-selected")).toBe("true");
+
+    search!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await nextTick();
+
+    expect(document.body.textContent).toContain("王二（2002）");
+    wrapper.unmount();
+  });
+
   it("固定座位与行区间冲突时直接提示，不保存", async () => {
     const store = await setupClass("王五", "1003");
     const wrapper = mount(ConstraintDialog, {

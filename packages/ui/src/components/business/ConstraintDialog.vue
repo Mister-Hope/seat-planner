@@ -64,6 +64,7 @@ const removeOpen = ref(false);
 const pickingSeat = ref(false);
 const studentPickerOpen = ref(false);
 const studentQuery = ref("");
+const activeOptionIndex = ref(0);
 
 const seats = computed(() => (classState.value ? listSeats(classState.value.board) : []));
 
@@ -90,10 +91,49 @@ const filteredStudents = computed(() => {
   );
 });
 
+// 搜索词变化后把高亮项复位，避免方向键从越界位置开始
+watch(filteredStudents, () => {
+  activeOptionIndex.value = 0;
+});
+
+const activeOption = computed(() => filteredStudents.value[activeOptionIndex.value]);
+
+const activeOptionId = computed(() =>
+  activeOption.value ? `constraint-student-${activeOption.value.id}` : undefined,
+);
+
 function chooseStudent(studentId: string): void {
   targetStudentId.value = studentId;
   studentQuery.value = "";
   studentPickerOpen.value = false;
+  activeOptionIndex.value = 0;
+}
+
+/** 下拉里的键盘操作：上下移动、回车选中、Esc 关闭 */
+function onPickerKeydown(event: KeyboardEvent): void {
+  if (filteredStudents.value.length === 0) return;
+
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    const delta = event.key === "ArrowDown" ? 1 : -1;
+    const count = filteredStudents.value.length;
+
+    activeOptionIndex.value = (activeOptionIndex.value + delta + count) % count;
+    return;
+  }
+
+  if (event.key === "Enter") {
+    event.preventDefault();
+    const student = filteredStudents.value[activeOptionIndex.value];
+
+    if (student) chooseStudent(student.id);
+    return;
+  }
+
+  if (event.key === "Escape") {
+    event.preventDefault();
+    studentPickerOpen.value = false;
+  }
 }
 
 /** 「已锁定」用老师看得懂的排/列文案，而不是 r3c5 这种内部 id */
@@ -121,6 +161,10 @@ function onFixedSeatChange(event: Event): void {
   const { value } = event.target as HTMLSelectElement;
 
   fixedSeatId.value = value === "none" ? "" : value;
+}
+
+function studentName(studentId: string): string {
+  return activeStudents.value.find((student) => student.id === studentId)?.name ?? "其他学生";
 }
 
 /** 把某个学生已保存的限制读进表单；设为 @param studentId */
@@ -237,6 +281,18 @@ async function submit(): Promise<void> {
       return;
     }
 
+    // 同一个固定座位只能锁给一个学生，否则第 4 步预检才会报 FIXED_SEAT_DUPLICATED
+    const owner = classState.value?.constraints.find(
+      (item) => item.fixedSeatId === fixedSeatId.value && item.studentId !== targetStudentId.value,
+    );
+
+    if (owner) {
+      const ownerName = studentName(owner.studentId);
+
+      error.value = `这个座位已被「${ownerName}」锁定为固定座位，请先取消对方的固定座位`;
+      return;
+    }
+
     // 行/列/分值区间与固定座位必须至少交出一个候选座位，否则老师保存后必然排座失败
     const candidates = candidateSeatsForConstraint(
       {
@@ -330,15 +386,35 @@ async function remove(): Promise<void> {
                 <ChevronsUpDown class="size-4 opacity-50" />
               </Button>
             </PopoverTrigger>
-            <PopoverContent class="w-[--reka-popover-trigger-width] p-2" align="start">
-              <Input v-model="studentQuery" placeholder="搜索姓名或学号" class="mb-2 h-8" />
-              <div class="max-h-60 overflow-y-auto">
+            <PopoverContent class="w-(--reka-popover-trigger-width) p-2" align="start">
+              <Input
+                v-model="studentQuery"
+                placeholder="搜索姓名或学号"
+                class="mb-2 h-8"
+                role="combobox"
+                aria-autocomplete="list"
+                :aria-expanded="studentPickerOpen"
+                aria-controls="constraint-student-options"
+                :aria-activedescendant="activeOptionId"
+                @keydown="onPickerKeydown"
+              />
+              <div
+                id="constraint-student-options"
+                class="max-h-60 overflow-y-auto"
+                role="listbox"
+                aria-label="学生名单"
+              >
                 <button
-                  v-for="student in filteredStudents"
+                  v-for="(student, index) in filteredStudents"
+                  :id="`constraint-student-${student.id}`"
                   :key="student.id"
                   type="button"
-                  class="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-sm hover:bg-accent"
+                  role="option"
+                  :aria-selected="index === activeOptionIndex"
+                  class="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-sm"
+                  :class="index === activeOptionIndex ? 'bg-accent' : 'hover:bg-accent'"
                   @click="chooseStudent(student.id)"
+                  @mouseenter="activeOptionIndex = index"
                 >
                   <span>{{ student.name }}</span>
                   <span class="text-xs text-muted-foreground">{{
@@ -354,6 +430,9 @@ async function remove(): Promise<void> {
               </div>
             </PopoverContent>
           </Popover>
+          <p v-if="!props.studentId" class="text-xs text-muted-foreground">
+            切换学生会载入该生已保存的限制。
+          </p>
         </div>
 
         <div class="grid gap-1.5">
