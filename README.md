@@ -462,3 +462,47 @@ interface ProofPayload {
 3.  **分值区间豁免规则**：上述累计 `+3` 的学生，额外为其设置分值区间 `[+1, +2]`，连测 50 次，验证系统成功忽略其累计分约束，100% 落入 `+1` 或 `+2` 座位。
 4.  **导入接力与冲突确认**：导出 A 班第 1 轮数据包 $\to$ 修改本地 A 班数据 $\to$ 重新导入数据包 $\to$ 验证必须弹出覆盖二次确认弹窗；导入后增删 2 名学生、改动 1 个座位分数，直接点击排第 2 轮，验证老生累计分正确延续，新生从 `0` 开始。
 5.  **凭证不可伪造性**：将导出的 `.seatpkg` 文件用记事本修改任意一名学生的座位或将时间修改 1 秒，放入“凭证校验器”，验证 100% 检出篡改并报错。
+
+---
+
+## 九、 本地开发、验证与打包
+
+### 9.1 环境要求
+
+- Node.js ≥ 22.18（开发机验证版本：Node 26.13）；
+- pnpm 12（`corepack enable` 后使用仓库 `packageManager` 指定的版本）；
+- 依赖安装一律走全局 store：`pnpm install`，不要加任何 `--store-dir` 参数。
+
+### 9.2 常用命令
+
+```bash
+pnpm install            # 安装依赖（pnpm workspace）
+pnpm dev                # 启动 Web 端开发服务器（packages/ui）
+pnpm test               # core + worker 单测（Vitest）+ 桌面端持久层测试（node:test）
+pnpm typecheck          # 各包类型检查（vue-tsc / tsc）
+pnpm lint:check         # oxlint + oxfmt --check
+pnpm verify             # lint + typecheck + test + build，一条命令跑完所有门禁
+pnpm build              # 构建 core（tsdown）、ui（vite）、electron（同步 web-dist）
+pnpm desktop:dev        # 打开 Electron 桌面端（需 Electron 二进制，见下）
+pnpm desktop:build:mac  # 打 macOS 安装包（release/）
+pnpm desktop:build:win  # 打 Windows 安装包
+```
+
+### 9.3 目录结构
+
+```text
+packages/core      纯 TS 内核：数据结构、棋盘、幸运度规则、预检 + MCMF 排座、凭证与校验、Excel 智能导入/打印模型
+packages/ui        Vue3 SPA：IndexedDB(Dexie) 适配器、Pinia store、四步工作流、shadcn-vue 组件库
+packages/electron  Electron 主进程：app:// 协议、preload、sql.js 持久层与 IPC、electron-builder 配置
+workers/timestamp-signer  Cloudflare Worker：只用权威 UTC + Ed25519 私钥对凭证哈希签章
+```
+
+### 9.4 桌面端注意事项
+
+- 本仓库默认**不放行 Electron 的安装脚本**（`pnpm-workspace.yaml` 中 `allowBuilds.electron: false`），因此 `pnpm desktop:dev` 首次会提示缺少二进制。需要桌面开发/打包时，先在 `packages/electron` 下执行 `node node_modules/electron/install.js` 下载对应平台二进制，或用 `pnpm desktop:build:mac --dir` 让 electron-builder 自行下载。
+- 桌面端数据落在 Electron `userData/seat-planner.sqlite`；网页端数据落在浏览器 IndexedDB。两端都通过 `.seatpkg` 数据包互通。
+- 打包产物在 `packages/electron/release/`，网页产物副本在 `packages/electron/web-dist/`，两者都不入库。
+
+### 9.5 时间戳签章（可选）
+
+不部署 Worker 时，应用自动降级为「本地时间签发」，凭证卡片会明确标注；部署后由 Worker 提供权威 UTC 时间与 Ed25519 签名。详细步骤见 [`workers/timestamp-signer/README.md`](workers/timestamp-signer/README.md)。
