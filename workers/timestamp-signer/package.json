@@ -1,6 +1,6 @@
 {
   "name": "@seat/timestamp-signer",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "可选的时间戳签章 Worker：接收凭证 SHA-256，用权威 UTC + Ed25519 私钥签发，不接触任何学生数据",
   "type": "module",

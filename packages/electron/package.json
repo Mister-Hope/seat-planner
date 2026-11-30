@@ -1,6 +1,6 @@
 {
   "name": "@seat/electron",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "公平排座桌面端：Electron 主进程 + SQLite 自动归档 + 历史轮次回看/回滚",
   "type": "module",

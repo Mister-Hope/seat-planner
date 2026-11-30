@@ -1,6 +1,6 @@
 {
   "name": "@seat/ui",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "公平排座 Web 界面：班级/名单/棋盘/规则/排座/凭证校验，数据落在 IndexedDB（Dexie）",
   "type": "module",
