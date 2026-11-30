@@ -1,0 +1,117 @@
+# 推 tag（v*）时构建并发布桌面安装包：macOS arm64（dmg + zip）与 Windows x64（nsis exe）。
+#
+# 版本号只从 tag 解析一次（v0.1.0 → 0.1.0），再注入 electron-builder；
+# 安装包不签名（没有证书），macOS 首次打开需要右键「打开」。
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 手动试跑用的版本号（不带 v，例如 0.1.0）；留空则用 package.json 里的版本
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: 解析版本号
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      is_tag: ${{ steps.resolve.outputs.is_tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: 从 tag / 输入解析版本号
+        id: resolve
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ github.event.inputs.version }}"
+          if [ -z "$version" ] && [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          fi
+          if [ -z "$version" ]; then
+            version="$(node -p "require('./package.json').version")"
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            echo "is_tag=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_tag=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "版本号：${version}（ref=${GITHUB_REF}）"
+
+  desktop:
+    name: 桌面版 · ${{ matrix.label }}
+    needs: version
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            label: mac-arm64
+            platform: mac
+            artifact: desktop-mac-arm64
+            glob: |
+              packages/electron/release/*.dmg
+              packages/electron/release/*.zip
+          - os: windows-latest
+            label: win-x64
+            platform: win
+            artifact: desktop-win-x64
+            glob: |
+              packages/electron/release/*.exe
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/setup@v3
+        with:
+          runtime: node@24
+          require-lockfile: true
+
+      # allowBuilds.electron 是 false（日常不下载 100MB 二进制），
+      # 打包前必须显式补装，否则 electron-builder 找不到 Electron。
+      - name: 安装 Electron 二进制
+        working-directory: packages/electron
+        run: node node_modules/electron/install.js
+
+      - name: 构建网页与核心产物
+        run: pnpm build
+
+      - name: 打包桌面安装包（${{ matrix.platform }}）
+        env:
+          SEAT_VERSION: ${{ needs.version.outputs.version }}
+        run: pnpm --filter @seat/electron build:${{ matrix.platform }}
+
+      - name: 产物清单
+        shell: bash
+        run: ls -la packages/electron/release
+
+      - name: 上传 workflow 产物
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.glob }}
+          if-no-files-found: error
+
+      - name: 发布到该 tag 的 Release
+        if: needs.version.outputs.is_tag == 'true'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.ref_name }}
+          files: ${{ matrix.glob }}

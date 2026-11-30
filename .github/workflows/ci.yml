@@ -1,0 +1,48 @@
+# 日常门禁：lint / 格式化 / 类型 / 测试 / 构建。
+#
+# 与本地 `pnpm verify` 等价，只是把 web 与 desktop 的构建拆开跑，
+# 让失败的步骤一眼能看出是哪一环。
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: 验证 · Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 26]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/setup@v3
+        with:
+          runtime: node@${{ matrix.node }}
+          require-lockfile: true
+
+      - name: 代码风格（oxlint + oxfmt）
+        run: pnpm lint:check
+
+      - name: 类型检查（core / ui / electron / worker）
+        run: pnpm typecheck
+
+      - name: 单元测试（core / ui / worker / electron）
+        run: pnpm test
+
+      - name: 构建（core / ui / electron 资源）
+        run: pnpm build

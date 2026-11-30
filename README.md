@@ -504,13 +504,29 @@ packages/electron  Electron 主进程：app:// 协议、preload、sql.js 持久�
 workers/timestamp-signer  Cloudflare Worker：只用权威 UTC + Ed25519 私钥对凭证哈希签章
 ```
 
-### 9.4 桌面端注意事项
+### 9.4 持续集成与发布
+
+- 推送到 `main` 或开 PR 时，`.github/workflows/ci.yml` 会在 Node 22 / 26 上跑 `lint:check`、`typecheck`、`test`、`build`。
+- 推送 `v*` 形式的 tag（例如 `v0.1.0`）时，`.github/workflows/release.yml` 会：
+  1. 从 tag 解析版本号（`v0.1.0` → `0.1.0`）；
+  2. 在 macOS arm64 上打出 `seat-planner-<version>-mac-arm64.dmg` 与 `.zip`，在 Windows x64 上打出 `seat-planner-<version>-win-x64.exe`；
+  3. 两个产物自动上传到该 tag 的 GitHub Release。
+- 想先验证打包但不发版，可在 Actions 里手动触发 Release 工作流（版本号留空则用 `package.json` 的版本），产物只在 workflow 里。
+- 安装包不做代码签名：macOS 首次打开需右键「打开」，Windows SmartScreen 会提示未知发布者。
+
+```bash
+# 本地等价流程（打 tag 前建议先跑一遍）
+pnpm verify
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+### 9.5 桌面端注意事项
 
 - 本仓库默认**不放行 Electron 的安装脚本**（`pnpm-workspace.yaml` 中 `allowBuilds.electron: false`），因此 `pnpm desktop:dev` 首次会提示缺少二进制。需要桌面开发/打包时，先在 `packages/electron` 下执行 `node node_modules/electron/install.js` 下载对应平台二进制，或用 `pnpm desktop:build:mac --dir` 让 electron-builder 自行下载。
 - 桌面端数据落在 Electron `userData/seat-planner.sqlite`；网页端数据落在浏览器 IndexedDB。两端都通过 `.seatpkg` 数据包互通。
 - 打包产物在 `packages/electron/release/`，网页产物副本在 `packages/electron/web-dist/`，两者都不入库。
 
-### 9.5 时间戳签章（可选）
+### 9.6 时间戳签章（可选）
 
 不部署 Worker 时，应用自动降级为「本地时间签发」，凭证卡片会明确标注；部署后由 Worker 提供权威 UTC 时间与 Ed25519 签名。详细步骤见 [`workers/timestamp-signer/README.md`](workers/timestamp-signer/README.md)。
 
@@ -521,7 +537,7 @@ workers/timestamp-signer  Cloudflare Worker：只用权威 UTC + Ed25519 私钥�
 > - 仓库里的演示私钥 `workers/timestamp-signer/.dev.vars.example` 仅用于本地联调，**不要部署到公网**；
 > - 凭证载荷有版本：`version: 2` 要求排座时间与凭证时间**严格相等**；旧版 `version: 1` 允许相差 ≤10 分钟（签章往返），但反向倒签一律判失败，阻止旧结果重新签章。
 
-### 9.6 与规格的已知差异
+### 9.7 与规格的已知差异
 
 - **拼音搜索未实现**：Step 3 的学生选择器是搜索式下拉（输入框 + 列表，带 `role="combobox"`/`role="listbox"` 与方向键、回车操作），支持姓名与学号子串匹配；拼音首字母/全拼匹配需要引入拼音数据表（第三方依赖），按项目「新增依赖先征得同意」的约定暂未引入。
 - **凭证的便携形式**：凭证卡片支持复制完整 JSON 或 Base64 凭证串，粘贴到校验器即可离线核验；需要整班数据时用 `.seatpkg` 导出文件。
