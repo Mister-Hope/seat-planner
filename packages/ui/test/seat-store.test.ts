@@ -197,6 +197,50 @@ describe("seatStore", () => {
     expect(store.credential?.proofHash).toBe(session?.credential.proofHash);
   });
 
+  it("旧版本历史没有布局快照时拒绝导出数据包", async () => {
+    const state = makeState();
+
+    await memory.adapter.saveClass(state);
+    // 模拟旧版本归档：有历史但没有快照
+    memory.sessions.set("legacy-session", {
+      id: "legacy-session",
+      classId: state.config.id,
+      round: 1,
+      createdAt: state.config.updatedAt,
+      plan: {
+        classId: state.config.id,
+        round: 1,
+        generatedAt: state.config.updatedAt,
+        assignments: [],
+        warnings: [],
+      },
+      credential: {
+        payload: {
+          version: 2,
+          className: state.config.name,
+          round: 1,
+          timestampIso: state.config.updatedAt,
+          luckUpperLimit: 4,
+          luckLowerLimit: -4,
+          seats: [],
+          assignments: [],
+        },
+        proofHash: "0".repeat(64),
+        shortCode: "000000000000",
+        authorityTimeIso: state.config.updatedAt,
+        authority: "local",
+        signature: null,
+      },
+      snapshot: null,
+    });
+    const store = useSeatStore();
+
+    await store.initialize();
+
+    expect(store.latestSession?.snapshot).toBeNull();
+    expect(() => store.exportPackage()).toThrow("没有布局快照");
+  });
+
   it("篡改过的数据包被拒绝，本地班级不受影响", async () => {
     await memory.adapter.saveClass(makeState());
     const store = useSeatStore();

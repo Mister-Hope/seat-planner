@@ -122,8 +122,9 @@ function addConstraint(): void {
 }
 
 async function removeConstraint(constraint: StudentConstraint): Promise<void> {
-  await store.removeConstraint(constraint.studentId);
-  toast.success("已移除限制");
+  const removed = await store.removeConstraint(constraint.studentId);
+
+  if (removed) toast.success("已移除限制");
 }
 
 function studentName(studentId: string): string {

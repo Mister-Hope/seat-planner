@@ -189,9 +189,12 @@ async function submit(): Promise<void> {
 async function remove(): Promise<void> {
   if (!targetStudentId.value) return;
 
-  await store.removeConstraint(targetStudentId.value);
+  const removed = await store.removeConstraint(targetStudentId.value);
+
   removeOpen.value = false;
-  toast.success("已移除限制");
+
+  if (removed) toast.success("已移除限制");
+  else toast.info("当前正在保存排座结果，稍后再移除限制");
   emit("saved");
   emit("update:open", false);
 }

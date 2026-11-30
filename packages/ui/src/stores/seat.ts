@@ -172,6 +172,8 @@ export const useSeatStore = defineStore("seat", () => {
   }
 
   function requestPackageImport(): void {
+    // 落盘期间不允许发起导入：导入会整班替换数据，和正在保存的本轮结果冲突
+    assertNotMutating();
     packageImportRequest.value += 1;
   }
 
@@ -342,21 +344,28 @@ export const useSeatStore = defineStore("seat", () => {
     await persist();
   }
 
-  async function removeConstraint(studentId: string): Promise<void> {
+  /** 移除限制；返回是否真的改动了数据（调用方据此决定是否提示成功） */
+  async function removeConstraint(studentId: string): Promise<boolean> {
     // 确认/撤销落盘期间忽略编辑：避免 await 期间改状态导致凭证与快照错位
-    if (mutating.value) return;
+    if (mutating.value) return false;
 
     const state = classState.value;
 
-    if (!state) return;
+    if (!state) return false;
 
-    state.constraints = state.constraints.filter(
-      (constraint) => constraint.studentId !== studentId,
-    );
+    const next = state.constraints.filter((constraint) => constraint.studentId !== studentId);
+
+    if (next.length === state.constraints.length) return false;
+
+    state.constraints = next;
     await persist();
+
+    return true;
   }
 
   function runPreview(): void {
+    assertNotMutating();
+
     const state = classState.value;
 
     if (!state) return;
@@ -501,7 +510,14 @@ export const useSeatStore = defineStore("seat", () => {
 
   /** 数据包里的班级快照：优先用最新一轮的快照，保证导出的棋盘/名单与凭证一致 */
   function exportPackage(): string {
-    const state = latestSession.value?.snapshot ?? classState.value;
+    const latest = latestSession.value;
+
+    // 旧版本历史没有布局快照：用它导出会拼出「当前棋盘 + 旧轮次凭证」的不一致数据包
+    if (latest && !latest.snapshot) {
+      throw new Error("该轮次是旧版本数据，没有布局快照，无法导出数据包");
+    }
+
+    const state = latest?.snapshot ?? classState.value;
 
     if (!state) throw new Error("请先选择班级");
 
