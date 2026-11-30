@@ -254,10 +254,11 @@ CREATE TABLE IF NOT EXISTS classes (
   rows INTEGER NOT NULL DEFAULT 6,      -- 棋盘行数
   cols INTEGER NOT NULL DEFAULT 8,      -- 棋盘列数
   podium_position TEXT DEFAULT 'top',   -- 讲台位置 'top' | 'bottom'
-  seats_json TEXT NOT NULL,             -- 棋盘格子数组 [{id, row, col, isSeat, score}]
+  seats_json TEXT NOT NULL,             -- 整个棋盘对象 {rows, cols, podium, cells}
+  constrained_skip_accum INTEGER NOT NULL DEFAULT 0, -- 「特殊照顾本轮不累计」开关
   current_round INTEGER NOT NULL DEFAULT 0, -- 当前已完成轮次
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
+  created_at TEXT NOT NULL,             -- ISO 8601 字符串
+  updated_at TEXT NOT NULL
 );
 
 -- 2. 学生档案与累计分表
@@ -301,18 +302,26 @@ CREATE TABLE IF NOT EXISTS seating_sessions (
   authority_time_iso TEXT,              -- 权威服务器UTC时间（若在线签章）
   config_snapshot_json TEXT NOT NULL,   -- 当时布局、容忍度与个性化约束快照
   result_json TEXT NOT NULL,            -- [{studentId, name, studentNo, seatId, row, col, seatScore, cumBefore, cumAfter, flags}]
-  proof_hash TEXT NOT NULL,             -- SHA-256 摘要
+  proof_hash TEXT,                      -- SHA-256 摘要（旧版本迁移数据可为空）
   proof_signature TEXT,                 -- Ed25519 签名（可选）
-  created_at INTEGER NOT NULL,
+  created_at TEXT NOT NULL,             -- ISO 8601 字符串
   FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE
 );
 ```
+
+> **实现说明（与上表的差异是刻意的）**
+>
+> - 桌面端用 `sql.js`（WASM SQLite）实现，`PRAGMA foreign_keys` 默认关闭，删除班级/撤销轮次都在**应用层单事务**里按顺序清理 `students → student_constraints → seating_sessions → classes`，比依赖外键更可控；
+> - 时间列统一存 ISO 8601 文本（`TEXT`），便于跨时区显示与 JSON 快照直接比对；
+> - `seats_json` 存整个棋盘对象而不是单个格子数组，恢复时不用再拼装 `rows/cols/podium`；
+> - `config_snapshot_json` 存本轮**结算后的完整班级快照**（`ClassState`），历史回看与重导出都用它，避免老师之后改了棋盘导致旧轮次凭证对不上；
+> - 多一个 `constrained_skip_accum` 列，对应「特殊照顾本轮不累计幸运分」开关。
 
 ---
 
 ## 五、 核心排座算法详细设计
 
-针对 20~100 人的班级规模，采用 **“硬约束空间过滤 $\to$ 容忍规则与冲突预检 $\to$ 带随机扰动的最小费用最大流（MCMF）”**。相比简单随机回溯，该方案**绝对不会发生死锁，100% 在存在合法解时给出结果，且计算耗时 $< 5\text{ms}$**。
+针对 20~100 人的班级规模，采用 **“硬约束空间过滤 $\to$ 容忍规则与冲突预检 $\to$ 带随机扰动的最小费用最大流（MCMF）”**。相比简单随机回溯，该方案**绝对不会发生死锁，100% 在存在合法解时给出结果**；20~100 人规模的实测耗时通常在 10~60ms（100 人 20×20 约 50ms，含凭证摘要计算），交互上无感。
 
 ### 5.1 算法数学建模
 
@@ -506,3 +515,10 @@ workers/timestamp-signer  Cloudflare Worker：只用权威 UTC + Ed25519 私钥�
 ### 9.5 时间戳签章（可选）
 
 不部署 Worker 时，应用自动降级为「本地时间签发」，凭证卡片会明确标注；部署后由 Worker 提供权威 UTC 时间与 Ed25519 签名。详细步骤见 [`workers/timestamp-signer/README.md`](workers/timestamp-signer/README.md)。
+
+> **安全边界**：签章服务只证明「这个哈希在某个权威时刻被签过」，**不证明作者身份**。公开部署的 `/sign` 对任何 64 位哈希都签发，所以生产环境应当：
+>
+> - 给 Worker 加访问控制（Cloudflare Access / 来源校验 / API Key），只允许自己的客户端调用；
+> - 用 `wrangler secret put TIMESTAMP_PRIVATE_KEY` 写入自己生成的私钥，并同步替换 `packages/core/src/crypto/keys.ts` 里的内置公钥与 keyId；
+> - 仓库里的演示私钥 `workers/timestamp-signer/.dev.vars.example` 仅用于本地联调，**不要部署到公网**；
+> - 校验器会把「权威时间与排座时间相差超过 10 分钟」判为失败，阻止旧结果重新签章。
