@@ -12,7 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { decodeAnyCredentialString } from "@/lib/credential-string";
+import { decodeCredentialString } from "@/lib/credential-string";
 import { readFileAsText } from "@/lib/download";
 import { formatDateTime } from "@/lib/format";
 import { CheckCircle2, FileCheck2, ShieldCheck, Upload, XCircle } from "@lucide/vue";
@@ -96,8 +96,7 @@ async function verifyInput(raw: string): Promise<void> {
 
   try {
     // 兼容「Base64 便携凭证串」：老师从聊天窗口复制过来常常是这一串
-    // 支持压缩凭证串（二维码内容）、普通 Base64 凭证串和裸 JSON 三种形式
-    const parsed: unknown = JSON.parse((await decodeAnyCredentialString(raw)) ?? raw);
+    const parsed: unknown = JSON.parse(decodeCredentialString(raw) ?? raw);
 
     if (typeof parsed !== "object" || parsed == null) throw new Error("不是合法的 JSON");
 

@@ -1,18 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref } from "vue";
 import { toast } from "vue-sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { encodeCompactCredentialString, encodeCredentialString } from "@/lib/credential-string";
+import { encodeCredentialString } from "@/lib/credential-string";
 import { formatDateTime } from "@/lib/format";
 import { CheckCircle2, ClipboardCopy, ShieldAlert, ShieldCheck } from "@lucide/vue";
 import type { SeatingCredential } from "@seat/core";
@@ -22,59 +15,6 @@ const props = defineProps<{ credential: SeatingCredential }>();
 const copied = ref("");
 
 const isWorker = computed(() => props.credential.authority === "worker");
-
-const qrDialogOpen = ref(false);
-const qrDataUrl = ref("");
-const qrPending = ref(false);
-const qrError = ref("");
-/** 每个二维码模块显示 3px、四周留 4 个模块静区（版本 40 也只有 555px，弹窗放得下） */
-const QR_MODULE_PX = 3;
-const QR_MARGIN_MODULES = 4;
-
-let qrRequestId = 0;
-
-/** 二维码里放压缩后的凭证串（gzip + base64url），比原始 Base64 小一个数量级 */
-watch(
-  () => props.credential,
-  async (credential) => {
-    const requestId = ++qrRequestId;
-
-    qrDataUrl.value = "";
-    qrError.value = "";
-    qrPending.value = true;
-
-    try {
-      const text = await encodeCompactCredentialString(credential);
-
-      // 快速切换轮次时，旧请求的结果不能覆盖新凭证
-      if (requestId !== qrRequestId) return;
-
-      const { default: QRCode } = await import("qrcode");
-      const qr = QRCode.create(text, { errorCorrectionLevel: "M" });
-      const width = (qr.modules.size + QR_MARGIN_MODULES * 2) * QR_MODULE_PX;
-
-      const dataUrl = await QRCode.toDataURL(text, {
-        errorCorrectionLevel: "M",
-        margin: QR_MARGIN_MODULES,
-        width,
-      });
-
-      if (requestId === qrRequestId) qrDataUrl.value = dataUrl;
-    } catch (cause) {
-      if (requestId !== qrRequestId) return;
-
-      const message = cause instanceof Error ? cause.message : "未知错误";
-
-      // qrcode 在超出容量时抛英文错误，这里换成老师看得懂的提示
-      qrError.value = message.includes("too big")
-        ? "凭证压缩后仍超出单幅二维码容量，请改用「复制凭证串」或导入 .seatpkg 校验"
-        : message;
-    } finally {
-      if (requestId === qrRequestId) qrPending.value = false;
-    }
-  },
-  { immediate: true },
-);
 
 /** 兜底文本的 60 秒清理定时器与清理函数：卸载或再次复制时必须回收上一份 */
 let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
@@ -196,30 +136,6 @@ async function copy(text: string, label: string): Promise<void> {
             {{ credential.shortCode }}
           </span>
         </div>
-        <div class="flex items-start gap-3 rounded-md border p-3">
-          <button
-            v-if="qrDataUrl"
-            type="button"
-            class="shrink-0 rounded border bg-white p-1"
-            aria-label="放大凭证二维码"
-            @click="qrDialogOpen = true"
-          >
-            <img
-              :src="qrDataUrl"
-              alt="凭证校验二维码"
-              class="size-24 [image-rendering:pixelated]"
-            />
-          </button>
-          <div class="grid gap-1 text-xs">
-            <span class="text-muted-foreground">自包含校验二维码（压缩凭证串）</span>
-            <span v-if="qrPending">正在生成二维码…</span>
-            <span v-else-if="qrDataUrl">
-              点二维码放大后用手机扫描，再把扫出的文本粘进「凭证真伪校验」即可离线核对。
-            </span>
-            <span v-else-if="qrError">{{ qrError }}</span>
-            <span v-else>二维码生成失败，请使用「复制凭证串」。</span>
-          </div>
-        </div>
         <div class="grid gap-1 rounded-md border p-3">
           <span class="text-muted-foreground">SHA-256</span>
           <div class="flex items-start gap-2">
@@ -270,22 +186,5 @@ async function copy(text: string, label: string): Promise<void> {
         >
       </div>
     </CardContent>
-
-    <Dialog v-model:open="qrDialogOpen">
-      <DialogContent class="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>凭证校验二维码</DialogTitle>
-          <DialogDescription>
-            二维码里是压缩后的完整凭证，手机扫码后把文本粘进「凭证真伪校验」即可离线核对。
-          </DialogDescription>
-        </DialogHeader>
-        <img
-          v-if="qrDataUrl"
-          :src="qrDataUrl"
-          alt="凭证校验二维码大图"
-          class="mx-auto w-full max-w-[480px] [image-rendering:pixelated]"
-        />
-      </DialogContent>
-    </Dialog>
   </Card>
 </template>
