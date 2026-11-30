@@ -247,11 +247,11 @@ seat-planner/
 CREATE TABLE IF NOT EXISTS classes (
   id TEXT PRIMARY KEY,                  -- UUID v4
   name TEXT NOT NULL,                   -- 班级名称
-  luck_upper_limit INTEGER NOT NULL DEFAULT 4,   -- 正向容忍上限（>=此值下轮必选负分）
-  luck_lower_limit INTEGER NOT NULL DEFAULT -4,  -- 负向容忍下限（<=此值下轮必选正分）
-  rows INTEGER NOT NULL DEFAULT 6,      -- 棋盘行数
-  cols INTEGER NOT NULL DEFAULT 8,      -- 棋盘列数
-  podium_position TEXT DEFAULT 'top',   -- 讲台位置 'top' | 'bottom'
+  luck_upper_limit INTEGER NOT NULL,    -- 正向容忍上限（>=此值下轮必选负分），默认 4
+  luck_lower_limit INTEGER NOT NULL,    -- 负向容忍下限（<=此值下轮必选正分），默认 -4
+  rows INTEGER NOT NULL,                -- 棋盘行数，默认 6
+  cols INTEGER NOT NULL,                -- 棋盘列数，默认 8
+  podium_position TEXT NOT NULL DEFAULT 'top', -- 讲台位置 'top' | 'bottom'
   seats_json TEXT NOT NULL,             -- 整个棋盘对象 {rows, cols, podium, cells}
   constrained_skip_accum INTEGER NOT NULL DEFAULT 0, -- 「特殊照顾本轮不累计」开关
   current_round INTEGER NOT NULL DEFAULT 1, -- 当前轮次（1 = 还没排过座）
@@ -263,12 +263,12 @@ CREATE TABLE IF NOT EXISTS classes (
 CREATE TABLE IF NOT EXISTS students (
   id TEXT PRIMARY KEY,
   class_id TEXT NOT NULL,
-  student_no TEXT DEFAULT '',           -- 学号
+  student_no TEXT NOT NULL DEFAULT '',  -- 学号（选填）
   name TEXT NOT NULL,                   -- 姓名
-  gender TEXT DEFAULT '',
-  extra_json TEXT DEFAULT '{}',         -- 额外导入信息
+  gender TEXT NOT NULL DEFAULT '',
+  extra_json TEXT NOT NULL DEFAULT '{}', -- 额外导入信息
   cumulative_score REAL NOT NULL DEFAULT 0, -- 历史累计好坏分值
-  is_active INTEGER NOT NULL DEFAULT 1 -- 1=在班参与排座, 0=已转出归档
+  is_active INTEGER NOT NULL DEFAULT 1  -- 1=在班参与排座, 0=已转出归档
 );
 
 -- 3. 个性化座位要求表（可随时增删改）
@@ -276,16 +276,16 @@ CREATE TABLE IF NOT EXISTS student_constraints (
   id TEXT PRIMARY KEY,
   class_id TEXT NOT NULL,
   student_id TEXT NOT NULL,
-  reason TEXT DEFAULT '',               -- 伤病/照顾说明
+  reason TEXT NOT NULL DEFAULT '',      -- 伤病/照顾说明
   mode TEXT NOT NULL DEFAULT 'range',   -- 'fixed'(指定座) | 'range'(区间限制)
-  fixed_seat_id TEXT,                   -- 当 mode='fixed' 时有效，如 'r1_c2'
+  fixed_seat_id TEXT,                   -- 当 mode='fixed' 时有效，如 'r1c2'
   row_min INTEGER,                      -- 行区间起始 (1-based, NULL表示不限)
   row_max INTEGER,                      -- 行区间结束
   col_min INTEGER,                      -- 列区间起始
   col_max INTEGER,                      -- 列区间结束
   score_min INTEGER,                    -- 分值区间下限 (-2~+2, NULL表示不限分值)
   score_max INTEGER,                    -- 分值区间上限
-  ignore_score_in_cum INTEGER NOT NULL DEFAULT 0 -- 可选：1=本轮特殊照顾不计入后续累计分
+  ignore_score_in_cum INTEGER NOT NULL DEFAULT 0 -- 1=本轮特殊照顾不计入后续累计分
 );
 
 -- 4. 历史排座会话记录表（不可变审计快照）
@@ -293,19 +293,23 @@ CREATE TABLE IF NOT EXISTS seating_sessions (
   id TEXT PRIMARY KEY,
   class_id TEXT NOT NULL,
   round_index INTEGER NOT NULL,         -- 第几轮
-  timestamp_ms INTEGER NOT NULL,        -- 排座本地时间
-  authority_time_iso TEXT,              -- 权威服务器UTC时间（若在线签章）
-  config_snapshot_json TEXT NOT NULL,   -- 当时布局、容忍度与个性化约束快照
-  result_json TEXT NOT NULL,            -- [{studentId, name, studentNo, seatId, row, col, seatScore, cumBefore, cumAfter, flags}]
-  proof_hash TEXT,                      -- SHA-256 摘要（旧版本迁移数据可为空）
+  timestamp_ms INTEGER NOT NULL,        -- 排座本地时间（毫秒）
+  authority_time_iso TEXT,              -- 权威服务器 UTC 时间（若在线签章）
+  config_snapshot_json TEXT NOT NULL,   -- 结算后的完整 ClassState 快照
+  result_json TEXT NOT NULL,            -- JSON：{ plan, credential }
+  proof_hash TEXT,                      -- SHA-256 摘要（旧数据可为空）
   proof_signature TEXT,                 -- Ed25519 签名（可选）
   created_at TEXT NOT NULL              -- ISO 8601 字符串
 );
+
+CREATE INDEX IF NOT EXISTS students_class ON students(class_id);
+CREATE INDEX IF NOT EXISTS constraints_class ON student_constraints(class_id);
+CREATE INDEX IF NOT EXISTS sessions_class ON seating_sessions(class_id, round_index DESC);
 ```
 
 > **实现说明**
 >
-> - 表结构与上面的 DDL 一致；没有声明 `FOREIGN KEY`，删除班级/撤销轮次都在**应用层单事务**里按顺序清理 `students → student_constraints → seating_sessions → classes`（连接仍开启 `PRAGMA foreign_keys = ON`，便于以后补约束）；
+> - 表结构与上面的 DDL 完全一致（建表语句在 `packages/electron/src/db.mjs`）；没有声明 `FOREIGN KEY`，删除班级/撤销轮次都在**应用层单事务**里按顺序清理：删班级 = `students → student_constraints → seating_sessions → classes`，撤销一轮 = 删该轮 `seating_sessions` + 回写班级累计分（连接仍开启 `PRAGMA foreign_keys = ON`，便于以后补约束）；
 > - 时间列统一存 ISO 8601 文本（`created_at`/`updated_at`），排座时刻保留 `timestamp_ms INTEGER`；
 > - `seats_json` 存整个棋盘对象 `{rows, cols, podium, cells}`，恢复时不用再拼装；
 > - `config_snapshot_json` 存本轮**结算后的完整班级快照**（`ClassState`），历史回看与重导出都用它，避免老师之后改了棋盘导致旧轮次凭证对不上；
