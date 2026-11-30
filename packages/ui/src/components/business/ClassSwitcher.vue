@@ -101,7 +101,8 @@ async function submitDelete(): Promise<void> {
         <SelectValue placeholder="选择班级" />
       </SelectTrigger>
       <SelectContent>
-        <SelectItem v-for="item in classes" :key="item.id" :value="item.id">
+        <!-- key 带上名称：Reka 的 SelectValue 在挂载时缓存选项文本，改名后必须重挂载才会刷新 -->
+        <SelectItem v-for="item in classes" :key="`${item.id}:${item.name}`" :value="item.id">
           {{ item.name }}
         </SelectItem>
       </SelectContent>

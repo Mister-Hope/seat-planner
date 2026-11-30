@@ -140,6 +140,7 @@ export const useSeatStore = defineStore("seat", () => {
     if (!state || nextName.length === 0) return;
 
     state.config.name = nextName;
+    // persist 会一并刷新 classes 摘要，下拉框列表里的名称随之更新
     await persist();
   }
 

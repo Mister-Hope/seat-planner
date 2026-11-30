@@ -115,6 +115,22 @@ describe("seatStore", () => {
     expect(store.ready).toBe(true);
   });
 
+  it("重命名班级后同步刷新班级列表", async () => {
+    const store = useSeatStore();
+
+    await store.initialize();
+
+    const { id } = store.classState!.config;
+
+    await store.renameClass("高一 (3) 班");
+
+    expect(store.classState?.config.name).toBe("高一 (3) 班");
+    expect(store.classes.find((item) => item.id === id)?.name).toBe("高一 (3) 班");
+
+    // 落盘后的摘要也要刷新，否则重启后下拉框仍是旧名字
+    expect(memory.classes.get(id)?.config.name).toBe("高一 (3) 班");
+  });
+
   it("确认排座后把结算后的完整快照写进历史", async () => {
     await memory.adapter.saveClass(makeState());
     const store = useSeatStore();
