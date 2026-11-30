@@ -9,7 +9,7 @@ import type {
 } from "../types.js";
 import { computeProofHash, shortCodeFromHash, stableStringify } from "./canonical.js";
 import { buildSignatureMessage } from "./credential.js";
-import { TIMESTAMP_PUBLIC_KEY_HEX } from "./keys.js";
+import { TIMESTAMP_PUBLIC_KEY_HEX, TIMESTAMP_PUBLIC_KEY_ID } from "./keys.js";
 
 /** 权威时间与载荷排座时间允许的最大偏差：足够覆盖本机时钟偏差，又不容许「旧座位表重新签章」 */
 const AUTHORITY_TIME_TOLERANCE_MS = 10 * 60 * 1000;
@@ -37,6 +37,10 @@ const HEX_SIGNATURE = /^[0-9a-f]{128}$/;
 
 function check(id: string, label: string, passed: boolean, detail: string): VerificationCheck {
   return { id, label, passed, detail };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value != null;
 }
 
 function isoText(value: unknown): value is string {
@@ -101,6 +105,27 @@ export async function verifyCredential(
   credential: SeatingCredential,
   options: VerifyOptions = {},
 ): Promise<VerificationResult> {
+  // 校验器面向「用户拖进来的任意文件」，任何形状都不能抛 TypeError
+  if (
+    !isRecord(credential) ||
+    !isRecord(credential.payload) ||
+    !Array.isArray(credential.payload.seats) ||
+    !Array.isArray(credential.payload.assignments)
+  )
+    return {
+      ok: false,
+      checks: [
+        check(
+          "payload-structure",
+          "凭证结构",
+          false,
+          "凭证格式非法：缺少 payload.seats / payload.assignments 等必要字段",
+        ),
+      ],
+      payload: null,
+    };
+
+  // 上面的形状检查保证了这里可以安全读取
   const checks: VerificationCheck[] = [];
   const hashLooksValid =
     typeof credential.proofHash === "string" && HEX_64.test(credential.proofHash);
@@ -185,6 +210,19 @@ export async function verifyCredential(
     }
 
     checks.push(check("signature", "Ed25519 数字签名", signatureValid, detail));
+
+    const demoKey = (credential.keyId ?? "") === TIMESTAMP_PUBLIC_KEY_ID;
+
+    checks.push(
+      check(
+        "key-id",
+        "签章密钥",
+        true,
+        demoKey
+          ? `正在使用演示密钥 ${TIMESTAMP_PUBLIC_KEY_ID}：正式部署请按 Worker README 重新生成密钥对并替换内置公钥`
+          : `密钥标识 ${credential.keyId ?? "（未提供）"}`,
+      ),
+    );
   } else {
     checks.push(
       check("signature", "Ed25519 数字签名", true, "本地签发，无 Worker 签名（按设计降级）"),
@@ -203,10 +241,9 @@ function comparePlanWithPayload(
   payload: CanonicalPayload,
   config: ClassState["config"],
 ): VerificationCheck {
+  // 按 seatId 对齐比较：导入时会重排 studentId，用 id 排序会让合法凭证误判为已篡改
   const expectedAssignments = [...plan.assignments]
-    .sort((left, right) =>
-      left.studentId < right.studentId ? -1 : left.studentId > right.studentId ? 1 : 0,
-    )
+    .sort((left, right) => (left.seatId < right.seatId ? -1 : left.seatId > right.seatId ? 1 : 0))
     .map((assignment) => ({
       studentNo: assignment.studentNo,
       name: assignment.name,
@@ -215,12 +252,23 @@ function comparePlanWithPayload(
       cumScoreBefore: assignment.cumulativeBefore,
     }));
 
+  const actualAssignments = [...payload.assignments].sort((left, right) =>
+    left.seatId < right.seatId ? -1 : left.seatId > right.seatId ? 1 : 0,
+  );
+
+  // 副本班级会改名，但 plan.className 记录的是签发时的班级名，用它比较才不会被副本改名误伤
+  const issuedClassName = plan.className ?? config.name;
+
   const reasons: string[] = [];
 
   if (plan.round !== payload.round) reasons.push(`轮次 ${plan.round} ≠ ${payload.round}`);
-  if (config.name !== payload.className) reasons.push("班级名不一致");
-  if (plan.generatedAt !== payload.timestampIso) reasons.push("排座时间不一致");
-  if (stableStringify(expectedAssignments) !== stableStringify(payload.assignments)) {
+  if (issuedClassName !== payload.className) reasons.push("班级名不一致");
+
+  // 凭证时间取「确认采纳」的时刻，允许晚于预览生成时间，但不能倒签
+  if (Date.parse(payload.timestampIso) + 60_000 < Date.parse(plan.generatedAt))
+    reasons.push("排座时间与预览生成时间矛盾");
+
+  if (stableStringify(expectedAssignments) !== stableStringify(actualAssignments)) {
     reasons.push("排座名单/座位/分值/累计分与凭证载荷不一致");
   }
 
@@ -237,6 +285,25 @@ export async function verifySeatPackage(
   seatPackage: SeatPackage,
   options: VerifyOptions = {},
 ): Promise<VerificationResult> {
+  if (
+    !isRecord(seatPackage) ||
+    !isRecord(seatPackage.class) ||
+    (seatPackage.lastRound != null &&
+      (!isRecord(seatPackage.lastRound) || !isRecord(seatPackage.lastRound.credential)))
+  )
+    return {
+      ok: false,
+      checks: [
+        check(
+          "package-format",
+          "数据包结构",
+          false,
+          "数据包格式非法：缺少 class / lastRound.credential 等必要字段",
+        ),
+      ],
+      payload: null,
+    };
+
   const checks: VerificationCheck[] = [
     check(
       "package-format",
@@ -256,9 +323,14 @@ export async function verifySeatPackage(
 
   checks.push(...credentialResult.checks);
 
+  // 凭证结构本身坏了就没有后续交叉核对可言，直接返回（避免抛 TypeError）
+  if (!credentialResult.payload) return { ok: false, checks, payload: null };
+
+  const payload = credentialResult.payload;
+
   // 数据包里的棋盘必须与凭证载荷里的座位一一对应（分值也一致）
   const boardSeats = seatPackage.class.board.cells.filter((cell) => cell.isSeat);
-  const payloadSeats = seatPackage.lastRound.credential.payload.seats;
+  const payloadSeats = payload.seats;
   const boardMatches =
     boardSeats.length === payloadSeats.length &&
     boardSeats.every((cell) => {
@@ -277,16 +349,12 @@ export async function verifySeatPackage(
   );
 
   checks.push(
-    comparePlanWithPayload(
-      seatPackage.lastRound.plan,
-      seatPackage.lastRound.credential.payload,
-      seatPackage.class.config,
-    ),
+    comparePlanWithPayload(seatPackage.lastRound.plan, payload, seatPackage.class.config),
   );
 
   return {
     ok: checks.every((item) => item.passed),
     checks,
-    payload: credentialResult.payload,
+    payload,
   };
 }

@@ -140,6 +140,7 @@ export function generateSeatingPlan(input: GenerateSeatingInput): GenerateSeatin
     precheck,
     plan: {
       classId: config.id,
+      className: config.name,
       round: config.currentRound + 1,
       generatedAt: new Date().toISOString(),
       assignments,

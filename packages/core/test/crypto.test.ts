@@ -269,6 +269,14 @@ describe("worker Ed25519 签名校验", () => {
     ).rejects.toThrow(/签名校验失败/u);
   });
 
+  it("畸形凭证返回失败而不是抛异常", async () => {
+    const result = await verifyCredential(null as unknown as SeatingCredential);
+
+    expect(result.ok).toBe(false);
+    expect(result.payload).toBeNull();
+    expect(result.checks[0]?.id).toBe("payload-structure");
+  });
+
   it("声称权威签发却没有签名时判失败", async () => {
     const credential: SeatingCredential = {
       payload,

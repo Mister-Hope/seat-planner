@@ -124,6 +124,8 @@ export interface DegradationWarning {
 
 export interface SeatingPlan {
   classId: string;
+  /** 签发时的班级名：副本班级改名后，凭证仍按这里记录的原始名字校验 */
+  className?: string;
   round: number;
   generatedAt: string;
   assignments: Assignment[];
@@ -184,6 +186,8 @@ export interface SeatingCredential {
   authority: CredentialAuthority;
   /** Ed25519 签名（hex），仅 authority=worker 时存在 */
   signature: string | null;
+  /** Worker 签章密钥标识：用于密钥轮换与「仍在用演示密钥」提示 */
+  keyId?: string;
 }
 
 /** 导出/导入的接力数据包（.seatpkg / .json） */

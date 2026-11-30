@@ -7,6 +7,8 @@ import { TIMESTAMP_PUBLIC_KEY_HEX } from "./keys.js";
 export interface WorkerSignatureResponse {
   authorityTimeIso: string;
   signature: string;
+  /** Worker 侧实际使用的密钥标识（历史字段 publicKeyId 也兼容） */
+  keyId?: string;
   publicKeyId?: string;
 }
 
@@ -90,6 +92,7 @@ export async function issueCredential(
     authorityTimeIso: signature.authorityTimeIso,
     authority: "worker",
     signature: signature.signature,
+    keyId: signature.keyId ?? signature.publicKeyId,
   };
 }
 
