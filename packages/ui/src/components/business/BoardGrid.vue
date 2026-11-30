@@ -4,9 +4,17 @@ import { computed } from "vue";
 import { formatScore, seatScoreClass } from "@/lib/format";
 import type { ClassroomBoard, SeatCell } from "@seat/core";
 
+interface AssignmentView {
+  name: string;
+  studentNo: string;
+  seatScore: number;
+  /** 限制/补偿标签（如「限制」「补偿」），只在结果视图里用 */
+  badge?: string;
+}
+
 const props = defineProps<{
   board: ClassroomBoard;
-  assignments?: Map<string, { name: string; studentNo: string; seatScore: number }>;
+  assignments?: Map<string, AssignmentView>;
   interactive?: boolean;
 }>();
 
@@ -19,10 +27,13 @@ const gridStyle = computed(() => ({
   gridTemplateColumns: `repeat(${props.board.cols}, minmax(0, 1fr))`,
 }));
 
-function assignmentAt(
-  cell: SeatCell,
-): { name: string; studentNo: string; seatScore: number } | undefined {
+function assignmentAt(cell: SeatCell): AssignmentView | undefined {
   return props.assignments?.get(`r${cell.row}c${cell.col}`);
+}
+
+/** 悬浮提示：坐标 + 分值（Step2 涂抹时用来核对格子）。 */
+function cellTitle(cell: SeatCell): string {
+  return `第 ${cell.row} 排 · 第 ${cell.col} 列 · ${cell.isSeat ? formatScore(cell.score) : "过道"}`;
 }
 
 function onDown(cell: SeatCell, event: MouseEvent): void {
@@ -52,6 +63,7 @@ function onEnter(cell: SeatCell, event: MouseEvent): void {
         v-for="cell in board.cells"
         :key="`${cell.row}-${cell.col}`"
         class="flex min-h-16 select-none flex-col items-center justify-center rounded-md border p-1 text-center text-[11px] leading-tight transition-colors"
+        :title="cellTitle(cell)"
         :class="[
           cell.isSeat
             ? seatScoreClass(cell.score)
@@ -66,6 +78,12 @@ function onEnter(cell: SeatCell, event: MouseEvent): void {
             <span class="font-semibold">{{ assignmentAt(cell)?.name }}</span>
             <span class="text-[10px] opacity-80">{{ assignmentAt(cell)?.studentNo || "—" }}</span>
             <span class="text-[10px] opacity-70">{{ formatScore(cell.score) }}</span>
+            <span
+              v-if="assignmentAt(cell)?.badge"
+              class="mt-0.5 rounded bg-white/70 px-1 text-[9px] font-medium text-slate-700"
+            >
+              {{ assignmentAt(cell)?.badge }}
+            </span>
           </template>
           <span v-else class="font-medium opacity-70">{{ formatScore(cell.score) }}</span>
         </template>

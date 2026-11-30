@@ -43,13 +43,26 @@ const activeCredential = computed(
 );
 
 const assignmentMap = computed(() => {
-  const map = new Map<string, { name: string; studentNo: string; seatScore: number }>();
+  const map = new Map<
+    string,
+    { name: string; studentNo: string; seatScore: number; badge?: string }
+  >();
+  const constrained = new Set((classState.value?.constraints ?? []).map((item) => item.studentId));
+  const degraded = new Set((plan.value?.warnings ?? []).map((item) => item.studentId));
 
   for (const item of plan.value?.assignments ?? []) {
+    // 结果页要能一眼认出「谁带着特殊限制」「谁是被降级照顾的」
+    const badge = degraded.has(item.studentId)
+      ? "补偿"
+      : constrained.has(item.studentId)
+        ? "限制"
+        : undefined;
+
     map.set(item.seatId, {
       name: item.name,
       studentNo: item.studentNo,
       seatScore: item.seatScore,
+      badge,
     });
   }
 
