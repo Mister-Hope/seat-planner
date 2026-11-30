@@ -45,6 +45,23 @@ function assertSession(session) {
     throw new TypeError("session 缺少 plan/credential/snapshot");
 }
 
+/**
+ * 会话必须属于正在写入的班级：否则一个渲染层 bug 就能把 A 班历史挂到 B 班。
+ *
+ * @param {unknown} session
+ * @param {any} state
+ */
+function assertSessionForState(session, state) {
+  assertSession(session);
+
+  const value = /** @type {any} */ (session);
+
+  if (value.classId !== state.config.id)
+    throw new TypeError(
+      `session.classId（${value.classId}）与 state.config.id（${state.config.id}）不一致`,
+    );
+}
+
 /** @param {import("electron").IpcMainInvokeEvent} event */
 function assertTrustedSender(event) {
   const url = event.senderFrame?.url ?? "";
@@ -110,14 +127,14 @@ export function registerSeatIpc(ipcMain, store) {
 
   handle(IPC.replaceClass, (_event, state, session) => {
     assertClassState(state, "state");
-    if (session != null) assertSession(session);
+    if (session != null) assertSessionForState(session, state);
 
     return store.replaceClass(state, session);
   });
 
   handle(IPC.commitPlan, (_event, state, session) => {
     assertClassState(state, "state");
-    assertSession(session);
+    assertSessionForState(session, state);
 
     return store.commitPlan(state, session);
   });

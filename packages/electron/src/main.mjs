@@ -172,7 +172,7 @@ function configureSecurity() {
   // Electron 的权限 API 是回调式，这里只有同步判定，无法改成 await
   /* oxlint-disable promise/prefer-await-to-callbacks */
   session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
-    callback(ALLOWED_PERMISSIONS.has(permission) && isTrustedPage(webContents.getURL()));
+    callback(ALLOWED_PERMISSIONS.has(permission) && isTrustedPage(webContents?.getURL() ?? ""));
   });
   session.defaultSession.setPermissionCheckHandler(
     (webContents, permission) =>

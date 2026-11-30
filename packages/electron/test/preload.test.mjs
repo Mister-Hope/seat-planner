@@ -9,6 +9,7 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
+import vm from "node:vm";
 
 const require = createRequire(import.meta.url);
 const { IPC } = require("../src/ipc-channels.cjs");
@@ -30,14 +31,51 @@ test("preload 不 require 任何相对路径文件", () => {
   );
 });
 
-test("preload 暴露的 seatApi 方法覆盖全部通道", () => {
-  const exposed = [...preloadSource.matchAll(/^\s{2}(?<method>\w+):/gmu)].map(
-    (match) => match.groups?.method ?? "",
+test("preload 在受限沙箱里真正注册 seatApi 且方法覆盖全部通道", () => {
+  const exposed = new Map();
+  const invoked = [];
+  const context = {
+    module: { exports: {} },
+    require(specifier) {
+      if (specifier !== "electron") throw new Error(`preload 不允许 require ${specifier}`);
+
+      return {
+        contextBridge: {
+          exposeInMainWorld: (name, api) => {
+            exposed.set(name, api);
+          },
+        },
+        ipcRenderer: {
+          invoke: (channel, ...args) => {
+            invoked.push([channel, ...args]);
+
+            return Promise.resolve(null);
+          },
+        },
+      };
+    },
+  };
+
+  vm.runInNewContext(preloadCode, context, { filename: "preload.cjs" });
+
+  assert.deepEqual([...exposed.keys()], ["seatApi"]);
+
+  const api = exposed.get("seatApi");
+
+  assert.ok(api);
+  assert.deepEqual(
+    Object.keys(api).sort(),
+    Object.keys(IPC).sort(),
+    "seatApi 方法必须与通道一一对应",
   );
 
-  assert.deepEqual(
-    [...new Set(exposed)].sort(),
-    Object.keys(IPC).sort(),
-    "seatApi 的方法必须与通道一一对应",
-  );
+  for (const [method, channel] of Object.entries(IPC)) {
+    invoked.length = 0;
+    void api[method]("arg-1", "arg-2");
+    assert.deepEqual(
+      invoked.map(([name]) => name),
+      [channel],
+      `${method} 必须调用通道 ${channel}`,
+    );
+  }
 });

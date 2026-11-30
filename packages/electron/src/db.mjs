@@ -345,7 +345,11 @@ export async function openClassDatabase(options = {}) {
    */
   function commitUndo(state, sessionId) {
     runInTransaction(() => {
-      db.run("DELETE FROM seating_sessions WHERE id = ?", [sessionId]);
+      // 带上 class_id 条件：避免误删其他班级恰好同 id 的历史（防御性，正常 id 全局唯一）
+      db.run("DELETE FROM seating_sessions WHERE id = ? AND class_id = ?", [
+        sessionId,
+        state.config.id,
+      ]);
       writeClassRows(state);
     });
   }
