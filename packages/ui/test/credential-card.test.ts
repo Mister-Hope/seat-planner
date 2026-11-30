@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import CredentialCard from "@/components/business/CredentialCard.vue";
 import { encodeCredentialString } from "@/lib/credential-string";
 import type { SeatingCredential } from "@seat/core";
-import { mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 
 const credential: SeatingCredential = {
   payload: {
@@ -25,31 +25,105 @@ const credential: SeatingCredential = {
   signature: null,
 };
 
+/** 模拟「历史抽屉」里的对话框焦点域 */
+function mountInDialog(): { dialog: HTMLElement; wrapper: ReturnType<typeof mount> } {
+  const dialog = document.createElement("div");
+
+  dialog.setAttribute("role", "dialog");
+  document.body.append(dialog);
+
+  const wrapper = mount(CredentialCard, { props: { credential }, attachTo: dialog });
+
+  return { dialog, wrapper };
+}
+
+function copyButton(wrapper: ReturnType<typeof mount>) {
+  return wrapper.findAll("button").find((item) => item.text().includes("复制凭证串"));
+}
+
 describe("凭证卡片复制兜底", () => {
+  beforeEach(() => {
+    document.body.innerHTML = "";
+  });
+
   afterEach(() => {
     document.body.innerHTML = "";
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
-  it("剪贴板不可写时选中可信文本，并提示手动复制", async () => {
+  it("剪贴板不可写时把可信文本选中在对话框内，并聚焦兜底文本", async () => {
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
       value: { writeText: () => Promise.reject(new Error("denied")) },
     });
 
-    const wrapper = mount(CredentialCard, { props: { credential }, attachTo: document.body });
-    const shareButton = wrapper
-      .findAll("button")
-      .find((item) => item.text().includes("复制凭证串"));
+    const { dialog, wrapper } = mountInDialog();
+    const button = copyButton(wrapper);
 
-    expect(shareButton).toBeDefined();
-    await shareButton!.trigger("click");
+    (button!.element as HTMLElement).focus();
+    await button!.trigger("click");
     await vi.waitFor(() => expect(document.querySelector("textarea")).not.toBeNull());
 
     const textarea = document.querySelector<HTMLTextAreaElement>("textarea");
 
     expect(textarea!.value).toBe(encodeCredentialString(credential));
     expect(textarea!.getAttribute("readonly")).not.toBeNull();
+    expect(textarea!.parentElement).toBe(dialog);
+    expect(document.activeElement).toBe(textarea);
+    wrapper.unmount();
+  });
+
+  it("60 秒兜底只在文本仍保持聚焦时移除并恢复焦点", async () => {
+    vi.useFakeTimers();
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: () => Promise.reject(new Error("denied")) },
+    });
+
+    const { wrapper } = mountInDialog();
+    const button = copyButton(wrapper);
+
+    (button!.element as HTMLElement).focus();
+    await button!.trigger("click");
+    await flushPromises();
+
+    const textarea = document.querySelector("textarea");
+    const previous = document.activeElement;
+
+    expect(textarea).not.toBeNull();
+    expect(previous).toBe(textarea);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(document.querySelector("textarea")).toBeNull();
+    expect(document.activeElement).toBe(button!.element);
+    wrapper.unmount();
+  });
+
+  it("60 秒兜底不会打断老师在其他输入框里的输入", async () => {
+    vi.useFakeTimers();
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: () => Promise.reject(new Error("denied")) },
+    });
+
+    const { wrapper } = mountInDialog();
+    const button = copyButton(wrapper);
+
+    (button!.element as HTMLElement).focus();
+    await button!.trigger("click");
+    await flushPromises();
+
+    const other = document.createElement("input");
+
+    document.body.append(other);
+    other.focus();
+
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(document.querySelector("textarea")).toBeNull();
+    expect(document.activeElement).toBe(other);
     wrapper.unmount();
   });
 
@@ -61,12 +135,9 @@ describe("凭证卡片复制兜底", () => {
       value: { writeText },
     });
 
-    const wrapper = mount(CredentialCard, { props: { credential }, attachTo: document.body });
-    const shareButton = wrapper
-      .findAll("button")
-      .find((item) => item.text().includes("复制凭证串"));
+    const { wrapper } = mountInDialog();
 
-    await shareButton!.trigger("click");
+    await copyButton(wrapper)!.trigger("click");
     await vi.waitFor(() =>
       expect(writeText).toHaveBeenCalledWith(encodeCredentialString(credential)),
     );

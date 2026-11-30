@@ -30,29 +30,45 @@ async function copy(text: string, label: string): Promise<void> {
 
     const previousFocus =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    // 放进当前对话框/抽屉里，避免被焦点陷阱拉回原按钮
-    const container = document.querySelector('[role="dialog"]') ?? document.body;
+    // 放进按钮所在的对话框/抽屉里，避免被焦点陷阱拉回原按钮
+    const container =
+      previousFocus?.closest('[role="dialog"]') ??
+      document.querySelector('[role="dialog"]') ??
+      document.body;
 
     textarea.value = text;
     textarea.setAttribute("readonly", "");
     textarea.style.position = "fixed";
     textarea.style.opacity = "0";
-    // 保留在页面里，等老师按 ⌘C 后再清理，否则选区会随节点一起消失
-    textarea.addEventListener("copy", () => {
-      setTimeout(() => {
-        textarea.remove();
-        previousFocus?.focus();
-      }, 0);
-    });
     container.append(textarea);
     textarea.focus();
     textarea.select();
 
     const selected = document.activeElement === textarea;
+    const restoreFocus = (): void => {
+      if (previousFocus?.isConnected === true) previousFocus.focus();
+    };
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
-    setTimeout(() => {
+    const cleanup = (): void => {
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
       textarea.remove();
-      previousFocus?.focus();
+    };
+
+    // 保留在页面里，等老师按 ⌘C 后再清理，否则选区会随节点一起消失
+    textarea.addEventListener("copy", () => {
+      setTimeout(() => {
+        cleanup();
+        restoreFocus();
+      }, 0);
+    });
+    timeoutId = setTimeout(() => {
+      // 60 秒兜底：只有还停在兜底文本上时才抢回焦点，避免打断老师正在输入
+      const shouldRestore = textarea.isConnected && document.activeElement === textarea;
+
+      cleanup();
+
+      if (shouldRestore) restoreFocus();
     }, 60_000);
 
     toast.error(
