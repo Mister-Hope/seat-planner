@@ -76,11 +76,18 @@ function isoText(value: unknown): value is string {
 function checkPayloadIntegrity(payload: CanonicalPayload): VerificationCheck[] {
   const checks: VerificationCheck[] = [];
   const seatIds = new Set<string>();
+  const seatCoordinates = new Set<string>();
   let duplicateSeat = false;
 
   for (const seat of payload.seats) {
     if (seatIds.has(seat.seatId)) duplicateSeat = true;
+
+    const coordinate = `${seat.row},${seat.col}`;
+
+    if (seatCoordinates.has(coordinate)) duplicateSeat = true;
+
     seatIds.add(seat.seatId);
+    seatCoordinates.add(coordinate);
   }
 
   const assignedSeats = new Set<string>();
@@ -89,7 +96,8 @@ function checkPayloadIntegrity(payload: CanonicalPayload): VerificationCheck[] {
   for (const assignment of payload.assignments) {
     const seat = payload.seats.find((item) => item.seatId === assignment.seatId);
 
-    if (!seat || seat.score !== assignment.seatScore) badSeat = true;
+    if (!seat || seat.seatId !== `r${seat.row}c${seat.col}` || seat.score !== assignment.seatScore)
+      badSeat = true;
     if (assignedSeats.has(assignment.seatId)) badSeat = true;
 
     assignedSeats.add(assignment.seatId);
@@ -99,7 +107,7 @@ function checkPayloadIntegrity(payload: CanonicalPayload): VerificationCheck[] {
     check(
       "payload-structure",
       "凭证结构",
-      payload.version === 1 &&
+      (payload.version === 1 || payload.version === 2) &&
         Number.isInteger(payload.round) &&
         payload.round >= 1 &&
         isoText(payload.timestampIso) &&
@@ -288,8 +296,15 @@ function comparePlanWithPayload(
   if (plan.round !== payload.round) reasons.push(`轮次 ${plan.round} ≠ ${payload.round}`);
   if (issuedClassName !== payload.className) reasons.push("班级名不一致");
 
-  // 确认采纳时会把 plan.generatedAt 对齐到凭证时间；两者不等说明数据包里的排座时间被改过
-  if (plan.generatedAt !== payload.timestampIso) reasons.push("排座时间与凭证时间不一致");
+  // v2 起确认时会把 plan.generatedAt 对齐到凭证时间，要求严格相等；v1 旧包两者的差值来自签章往返，按容差放行
+  if (payload.version >= 2) {
+    if (plan.generatedAt !== payload.timestampIso) reasons.push("排座时间与凭证时间不一致");
+  } else {
+    const delta = Date.parse(payload.timestampIso) - Date.parse(plan.generatedAt);
+
+    if (!Number.isFinite(delta) || delta < 0 || delta > AUTHORITY_TIME_TOLERANCE_MS)
+      reasons.push("排座时间与凭证时间相差过大");
+  }
 
   if (stableStringify(expectedAssignments) !== stableStringify(actualAssignments)) {
     reasons.push("排座名单/座位/分值/累计分与凭证载荷不一致");
@@ -321,46 +336,50 @@ function checkRosterConsistency(
   }
 
   const reasons: string[] = [];
-  const studentByNo = new Map(
-    classState.students
-      .filter((student) => student.studentNo.length > 0)
-      .map((student) => [student.studentNo, student]),
-  );
-  const studentByName = new Map(
-    classState.students
-      .filter((student) => student.studentNo.length === 0)
-      .map((student) => [student.name, student]),
-  );
   const constraintByStudent = new Map(
     classState.constraints.map((constraint) => [constraint.studentId, constraint]),
   );
-  const assignmentByStudentNo = new Map(plan.assignments.map((item) => [item.studentNo, item]));
+  // 学号是选填字段，可能为空或重复，所以只用 studentId 关联；副本导入时 id 会与名单一起重映射
+  const assignmentsByStudentId = new Map<string, typeof plan.assignments>();
+
+  for (const item of plan.assignments) {
+    const list = assignmentsByStudentId.get(item.studentId) ?? [];
+
+    list.push(item);
+    assignmentsByStudentId.set(item.studentId, list);
+  }
 
   if (classState.config.luckUpperLimit !== payload.luckUpperLimit)
     reasons.push("班级的正向上限与凭证不一致");
   if (classState.config.luckLowerLimit !== payload.luckLowerLimit)
     reasons.push("班级的负向下限与凭证不一致");
 
-  for (const student of classState.students.filter((item) => item.isActive)) {
-    const assignment =
-      (studentByNo.get(student.studentNo) ?? studentByName.get(student.name))
-        ? assignmentByStudentNo.get(student.studentNo)
-        : undefined;
-    const planItem = assignment && assignmentByStudentNo.get(assignment.studentNo);
+  const activeStudents = classState.students.filter((item) => item.isActive);
+  const activeIds = new Set(activeStudents.map((student) => student.id));
+
+  for (const [studentId, items] of assignmentsByStudentId) {
+    if (!activeIds.has(studentId)) reasons.push(`排座名单里出现了不在班的学生记录（${studentId}）`);
+    if (items.length > 1) reasons.push(`名单里同一名学生被安排了 ${items.length} 个座位`);
+  }
+
+  for (const student of activeStudents) {
+    const [planItem, ...extra] = assignmentsByStudentId.get(student.id) ?? [];
 
     if (!planItem) {
       reasons.push(`在班学生 ${student.name} 不在本轮排座名单里`);
       continue;
     }
 
-    if (planItem.name !== student.name) reasons.push(`学号 ${student.studentNo} 的姓名被改过`);
-    if (planItem.studentNo !== student.studentNo) reasons.push(`学生 ${student.name} 的学号被改过`);
+    if (extra.length > 0) continue;
+
+    if (planItem.name !== student.name) reasons.push(`学生 ${student.name} 的姓名被改过`);
+    if ((planItem.studentNo ?? "") !== student.studentNo)
+      reasons.push(`学生 ${student.name} 的学号被改过`);
 
     const constraint = constraintByStudent.get(student.id);
     const skipAccumulation =
-      student.isActive &&
-      (constraint?.ignoreScoreInCum === true ||
-        (constraint != null && classState.config.constrainedStudentsSkipAccumulation));
+      constraint?.ignoreScoreInCum === true ||
+      (constraint != null && classState.config.constrainedStudentsSkipAccumulation);
 
     const expected = skipAccumulation
       ? planItem.cumulativeBefore
@@ -433,16 +452,25 @@ export async function verifySeatPackage(
 
   const payload = credentialResult.payload;
 
-  // 数据包里的棋盘必须与凭证载荷里的座位一一对应（分值也一致）
+  // 数据包里的棋盘必须与凭证载荷里的座位一一对应（分值也一致）；过道格也算进整盘坐标集合，防止坐标被改成重复
   const boardSeats = seatPackage.class.board.cells.filter((cell) => cell.isSeat);
-  const payloadSeats = payload.seats;
+  const boardCells = new Set(
+    seatPackage.class.board.cells.map(
+      (cell) => `${cell.row},${cell.col},${cell.isSeat},${cell.score}`,
+    ),
+  );
+  const payloadCells = new Set(
+    payload.seats.map((seat) => `${seat.row},${seat.col},true,${seat.score}`),
+  );
   const boardMatches =
-    boardSeats.length === payloadSeats.length &&
+    boardSeats.length === payload.seats.length &&
+    boardCells.size === seatPackage.class.board.rows * seatPackage.class.board.cols &&
     boardSeats.every((cell) => {
-      const match = payloadSeats.find((seat) => seat.row === cell.row && seat.col === cell.col);
+      const match = payload.seats.find((seat) => seat.row === cell.row && seat.col === cell.col);
 
       return match !== undefined && match.score === cell.score;
-    });
+    }) &&
+    [...payloadCells].every((cell) => boardCells.has(cell));
 
   checks.push(
     check(

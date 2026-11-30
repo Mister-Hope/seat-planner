@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildCanonicalPayload,
+  computeProofHash,
+  shortCodeFromHash,
+  verifyCredential,
   buildPrintableSeatSheet,
   createDefaultClassState,
   createSeatPackage,
@@ -212,6 +215,120 @@ describe("数据包防篡改校验", () => {
     expect(limitsResult.checks.find((check) => check.id === "roster-consistency")?.passed).toBe(
       false,
     );
+  });
+
+  it("两个空学号的学生各自核对，不会互相误判", async () => {
+    const classState = createClassState();
+
+    classState.students = [
+      makeStudent("s1", "张三", 0, { studentNo: "" }),
+      makeStudent("s2", "李四", 0, { studentNo: "" }),
+      makeStudent("s3", "王五", 0, { studentNo: "001" }),
+    ];
+    const result = generateSeatingPlan({
+      config: classState.config,
+      board: classState.board,
+      students: classState.students,
+      constraints: [],
+      random: seededRandom(7),
+    });
+
+    if (!result.ok) throw new Error("夹具排座应成功");
+
+    const payload = buildCanonicalPayload({
+      plan: result.plan,
+      config: classState.config,
+      board: classState.board,
+    });
+    const credential = await issueLocalCredential(payload);
+    const settledStudents = classState.students.map((student) => {
+      const assignment = result.plan.assignments.find((item) => item.studentId === student.id);
+
+      return {
+        id: student.id,
+        studentNo: student.studentNo,
+        name: student.name,
+        gender: student.gender,
+        note: student.note,
+        cumulativeScore: assignment
+          ? assignment.cumulativeBefore + assignment.seatScore
+          : student.cumulativeScore,
+        isActive: student.isActive,
+      };
+    });
+    const settled: ClassState = { ...classState, students: settledStudents };
+    const seatPackage = createSeatPackage(settled, { plan: result.plan, credential });
+    const verify = await verifySeatPackage(seatPackage);
+
+    expect(verify.ok).toBe(true);
+    expect(verify.checks.find((check) => check.id === "roster-consistency")?.passed).toBe(true);
+  });
+
+  it("同一名学生被安排两个座位时名单核对失败", async () => {
+    const seatPackage = await createPackageFixture();
+    const duplicated: SeatPackage = structuredClone(seatPackage);
+    const [first, second] = duplicated.lastRound!.plan.assignments;
+
+    second!.studentId = first!.studentId;
+    second!.name = first!.name;
+    second!.studentNo = first!.studentNo;
+
+    const result = await verifySeatPackage(duplicated);
+
+    expect(result.ok).toBe(false);
+    expect(result.checks.find((check) => check.id === "roster-consistency")?.passed).toBe(false);
+  });
+
+  it("旧版凭证（排座时间与签章时间相差几分钟）仍能校验通过", async () => {
+    const seatPackage = await createPackageFixture();
+    const legacy: SeatPackage = structuredClone(seatPackage);
+    const generatedAt = Date.parse(legacy.lastRound!.plan.generatedAt);
+    const payload = {
+      ...legacy.lastRound!.credential.payload,
+      version: 1 as const,
+      timestampIso: new Date(generatedAt + 5 * 60 * 1000).toISOString(),
+    };
+    const proofHash = await computeProofHash(payload);
+
+    legacy.lastRound!.credential = {
+      ...legacy.lastRound!.credential,
+      payload,
+      proofHash,
+      shortCode: shortCodeFromHash(proofHash),
+      authorityTimeIso: payload.timestampIso,
+      authority: "local",
+      signature: null,
+    };
+
+    const result = await verifySeatPackage(legacy);
+
+    expect(result.checks.find((check) => check.id === "round-consistency")?.passed).toBe(true);
+    expect(result.ok).toBe(true);
+  });
+
+  it("缺少 studentNo 的数据包解析后补空串，校验不抛异常", async () => {
+    const seatPackage = await createPackageFixture();
+    const legacy = structuredClone(seatPackage) as unknown as {
+      class: { students: { studentNo?: string }[] };
+    };
+
+    delete legacy.class.students[0]!.studentNo;
+
+    const parsed = parseSeatPackage(JSON.stringify(legacy));
+
+    expect(parsed.class.students[0]?.studentNo).toBe("");
+  });
+
+  it("裸凭证里座位坐标重复会被结构校验拒绝", async () => {
+    const seatPackage = await createPackageFixture();
+    const credential = structuredClone(seatPackage.lastRound!.credential);
+
+    credential.payload.seats[1]!.row = credential.payload.seats[0]!.row;
+    credential.payload.seats[1]!.col = credential.payload.seats[0]!.col;
+
+    const result = await verifyCredential(credential);
+
+    expect(result.checks.find((check) => check.id === "payload-structure")?.passed).toBe(false);
   });
 
   it("把两格改成同一坐标会被棋盘校验检出", async () => {

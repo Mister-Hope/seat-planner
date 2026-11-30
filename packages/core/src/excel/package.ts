@@ -72,6 +72,7 @@ export function parseSeatPackage(text: string): SeatPackage {
   if (board.cells.length !== board.rows * board.cols) fail("数据包棋盘尺寸与格子数不一致");
 
   const seatIds = new Set<string>();
+  const cellCoordinates = new Set<string>();
 
   for (const cell of board.cells) {
     if (
@@ -91,14 +92,15 @@ export function parseSeatPackage(text: string): SeatPackage {
         `数据包棋盘里有非法格子（第 ${String((cell as { row?: unknown }).row)} 排第 ${String((cell as { col?: unknown }).col)} 列：行列越界、不是座位或分值不在 -2~2）`,
       );
 
-    if (cell.isSeat) {
-      const seatId = `r${cell.row}c${cell.col}`;
+    const coordinate = `r${cell.row}c${cell.col}`;
 
-      if (seatIds.has(seatId))
-        fail(`数据包棋盘里有两格同一位置（${seatId}），文件可能被手工修改过`);
+    // 全盘坐标唯一性：过道格重复会让界面渲染重复 key、且真实坐标缺失
+    if (cellCoordinates.has(coordinate))
+      fail(`数据包棋盘里有两格同一位置（${coordinate}），文件可能被手工修改过`);
 
-      seatIds.add(seatId);
-    }
+    cellCoordinates.add(coordinate);
+
+    if (cell.isSeat) seatIds.add(coordinate);
   }
 
   const studentIds = new Set<string>();
@@ -167,11 +169,18 @@ export function parseSeatPackage(text: string): SeatPackage {
       fail("数据包最近一轮的凭证结构损坏");
   }
 
+  // 学号是选填字段：缺省归一成空串，避免后续核对解引用 undefined
+  const normalizedStudents = students.map((student) =>
+    Object.assign({}, student, {
+      studentNo: typeof student.studentNo === "string" ? student.studentNo : "",
+    }),
+  );
+
   return {
     format: SEAT_PACKAGE_FORMAT,
     version: SEAT_PACKAGE_VERSION,
     exportedAt: typeof candidate.exportedAt === "string" ? candidate.exportedAt : "",
-    class: classState,
+    class: { ...classState, students: normalizedStudents },
     lastRound: lastRound ?? null,
   };
 }

@@ -163,7 +163,8 @@ export interface CanonicalAssignment {
 }
 
 export interface CanonicalPayload {
-  version: 1;
+  /** 1 = 旧格式（plan.generatedAt 与凭证时间允许相差一次签章往返）；2 = 确认时已对齐时间 */
+  version: 1 | 2;
   className: string;
   round: number;
   timestampIso: string;

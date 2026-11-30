@@ -59,7 +59,8 @@ export function buildCanonicalPayload(input: CanonicalInput): CanonicalPayload {
     }));
 
   return {
-    version: 1,
+    // v2：确认时把 plan.generatedAt 与凭证时间对齐（旧 v1 允许两者相差一次签章往返）
+    version: 2,
     className: config.name,
     round: plan.round,
     // 预览时间与确认时间可能相差几分钟，凭证要记录「确认采纳」的时刻
