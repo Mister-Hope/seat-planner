@@ -102,7 +102,7 @@ function makeSession(overrides = {}) {
     classId: "class-1",
     round: 2,
     createdAt: generatedAt,
-    config: makeClassState().config,
+    snapshot: makeClassState(),
     plan: {
       classId: "class-1",
       round: 2,
@@ -255,7 +255,7 @@ test("历史轮次按轮次倒序返回，删除班级会级联清掉历史", as
     assert.ok(latest);
     assert.equal(latest.plan.assignments.length, 1);
     assert.equal(latest.credential.shortCode, "aaaaaaaaaaaa");
-    assert.equal(latest.config.id, "class-1");
+    assert.equal(latest.snapshot.config.id, "class-1");
 
     store.deleteClass("class-1");
     assert.equal(store.loadClass("class-1"), null);
@@ -278,6 +278,33 @@ test("删除单条历史只影响那一条", async () => {
       store.listSessions("class-1").map((item) => item.id),
       ["session-r1"],
     );
+  } finally {
+    store.close();
+  }
+});
+
+test("replaceClass 原子替换整班并清空旧历史", async () => {
+  const store = await openClassDatabase({ filePath: null });
+
+  try {
+    store.saveClass(makeClassState());
+    store.saveSession(makeSession({ id: "old-session", round: 1 }));
+
+    const replaced = makeClassState({
+      config: { ...makeClassState().config, name: "高二 (4) 班", currentRound: 2 },
+      students: [],
+      constraints: [],
+    });
+    const incoming = makeSession({ id: "new-session", round: 2 });
+
+    store.replaceClass(replaced, incoming);
+
+    assert.equal(store.loadClass("class-1")?.config.name, "高二 (4) 班");
+    assert.deepEqual(
+      store.listSessions("class-1").map((item) => item.id),
+      ["new-session"],
+    );
+    assert.equal(store.listSessions("class-1")[0]?.snapshot.students.length, 2);
   } finally {
     store.close();
   }

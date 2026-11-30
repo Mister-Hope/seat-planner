@@ -203,93 +203,96 @@ export async function openClassDatabase(options = {}) {
   }
 
   /**
-   * 整班覆盖式保存：班级行 upsert，学生与限制全量重建。 一个班几十条记录，事务里全删全插比逐条 diff 简单且不会留下孤儿数据。
+   * 整班覆盖式写入（调用方负责事务）：班级行 upsert，学生与限制全量重建。 一个班几十条记录，事务里全删全插比逐条 diff 简单，也不会留下孤儿数据。
    *
    * @param {any} state
    */
-  function saveClass(state) {
+  function writeClassRows(state) {
     const { config, board, students, constraints } = state;
 
+    db.run(
+      `INSERT INTO classes (
+        id, name, luck_upper_limit, luck_lower_limit, rows, cols,
+        podium_position, seats_json, constrained_skip_accum, current_round, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        luck_upper_limit = excluded.luck_upper_limit,
+        luck_lower_limit = excluded.luck_lower_limit,
+        rows = excluded.rows,
+        cols = excluded.cols,
+        podium_position = excluded.podium_position,
+        seats_json = excluded.seats_json,
+        constrained_skip_accum = excluded.constrained_skip_accum,
+        current_round = excluded.current_round,
+        updated_at = excluded.updated_at`,
+      [
+        config.id,
+        config.name,
+        config.luckUpperLimit,
+        config.luckLowerLimit,
+        config.rows,
+        config.cols,
+        board.podium,
+        JSON.stringify(board),
+        config.constrainedStudentsSkipAccumulation ? 1 : 0,
+        config.currentRound,
+        config.createdAt,
+        config.updatedAt,
+      ],
+    );
+
+    db.run("DELETE FROM students WHERE class_id = ?", [config.id]);
+    db.run("DELETE FROM student_constraints WHERE class_id = ?", [config.id]);
+
+    for (const student of students) {
+      db.run(
+        `INSERT INTO students
+          (id, class_id, student_no, name, gender, extra_json, cumulative_score, is_active)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          student.id,
+          config.id,
+          student.studentNo ?? "",
+          student.name,
+          student.gender ?? "",
+          JSON.stringify({ note: student.note ?? "" }),
+          student.cumulativeScore,
+          student.isActive ? 1 : 0,
+        ],
+      );
+    }
+
+    for (const constraint of constraints) {
+      db.run(
+        `INSERT INTO student_constraints
+          (id, class_id, student_id, reason, mode, fixed_seat_id, row_min, row_max, col_min, col_max,
+           score_min, score_max, ignore_score_in_cum)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          `${config.id}:${constraint.studentId}`,
+          config.id,
+          constraint.studentId,
+          constraint.reason ?? "",
+          constraint.mode ?? "range",
+          constraint.fixedSeatId ?? null,
+          constraint.rowMin ?? null,
+          constraint.rowMax ?? null,
+          constraint.colMin ?? null,
+          constraint.colMax ?? null,
+          constraint.scoreMin ?? null,
+          constraint.scoreMax ?? null,
+          constraint.ignoreScoreInCum ? 1 : 0,
+        ],
+      );
+    }
+  }
+
+  function runInTransaction(work) {
     db.run("BEGIN");
 
     try {
-      db.run(
-        `INSERT INTO classes (
-          id, name, luck_upper_limit, luck_lower_limit, rows, cols,
-          podium_position, seats_json, constrained_skip_accum, current_round, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET
-          name = excluded.name,
-          luck_upper_limit = excluded.luck_upper_limit,
-          luck_lower_limit = excluded.luck_lower_limit,
-          rows = excluded.rows,
-          cols = excluded.cols,
-          podium_position = excluded.podium_position,
-          seats_json = excluded.seats_json,
-          constrained_skip_accum = excluded.constrained_skip_accum,
-          current_round = excluded.current_round,
-          updated_at = excluded.updated_at`,
-        [
-          config.id,
-          config.name,
-          config.luckUpperLimit,
-          config.luckLowerLimit,
-          config.rows,
-          config.cols,
-          board.podium,
-          JSON.stringify(board),
-          config.constrainedStudentsSkipAccumulation ? 1 : 0,
-          config.currentRound,
-          config.createdAt,
-          config.updatedAt,
-        ],
-      );
-
-      db.run("DELETE FROM students WHERE class_id = ?", [config.id]);
-      db.run("DELETE FROM student_constraints WHERE class_id = ?", [config.id]);
-
-      for (const student of students) {
-        db.run(
-          `INSERT INTO students
-            (id, class_id, student_no, name, gender, extra_json, cumulative_score, is_active)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          [
-            student.id,
-            config.id,
-            student.studentNo ?? "",
-            student.name,
-            student.gender ?? "",
-            JSON.stringify({ note: student.note ?? "" }),
-            student.cumulativeScore,
-            student.isActive ? 1 : 0,
-          ],
-        );
-      }
-
-      for (const constraint of constraints) {
-        db.run(
-          `INSERT INTO student_constraints
-            (id, class_id, student_id, reason, mode, fixed_seat_id, row_min, row_max, col_min, col_max,
-             score_min, score_max, ignore_score_in_cum)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [
-            `${config.id}:${constraint.studentId}`,
-            config.id,
-            constraint.studentId,
-            constraint.reason ?? "",
-            constraint.mode ?? "range",
-            constraint.fixedSeatId ?? null,
-            constraint.rowMin ?? null,
-            constraint.rowMax ?? null,
-            constraint.colMin ?? null,
-            constraint.colMax ?? null,
-            constraint.scoreMin ?? null,
-            constraint.scoreMax ?? null,
-            constraint.ignoreScoreInCum ? 1 : 0,
-          ],
-        );
-      }
-
+      work();
       db.run("COMMIT");
     } catch (error) {
       db.run("ROLLBACK");
@@ -297,6 +300,28 @@ export async function openClassDatabase(options = {}) {
     }
 
     persist();
+  }
+
+  /** @param {any} state */
+  function saveClass(state) {
+    runInTransaction(() => {
+      writeClassRows(state);
+    });
+  }
+
+  /**
+   * 数据包导入：整班替换 + 清空旧历史 + 写入可选上一轮，全程一个事务。 导入失败时数据库保持导入前状态（不会出现「历史已删、班级没换成」）。
+   *
+   * @param {any} state
+   * @param {any | null} session
+   */
+  function replaceClass(state, session) {
+    runInTransaction(() => {
+      db.run("DELETE FROM seating_sessions WHERE class_id = ?", [state.config.id]);
+      writeClassRows(state);
+
+      if (session) writeSessionRow(session);
+    });
   }
 
   /** @param {string} id */
@@ -333,6 +358,8 @@ export async function openClassDatabase(options = {}) {
     ).map((row) => {
       const { plan, credential } = JSON.parse(row.result_json);
 
+      const snapshot = JSON.parse(row.config_snapshot_json);
+
       return {
         id: row.id,
         classId: row.classId,
@@ -340,13 +367,17 @@ export async function openClassDatabase(options = {}) {
         createdAt: row.createdAt,
         plan,
         credential,
-        config: JSON.parse(row.config_snapshot_json),
+        // 旧版本只存了 ClassConfig；缺棋盘/名单时按「无快照」处理，UI 会提示不能重导出
+        snapshot:
+          snapshot && typeof snapshot === "object" && snapshot.board && snapshot.students
+            ? snapshot
+            : null,
       };
     });
   }
 
   /** @param {any} session */
-  function saveSession(session) {
+  function writeSessionRow(session) {
     db.run(
       `INSERT INTO seating_sessions
         (id, class_id, round_index, timestamp_ms, authority_time_iso, config_snapshot_json,
@@ -367,14 +398,18 @@ export async function openClassDatabase(options = {}) {
         session.round,
         Date.parse(session.plan.generatedAt),
         session.credential.authorityTimeIso,
-        JSON.stringify(session.config),
+        JSON.stringify(session.snapshot ?? null),
         JSON.stringify({ plan: session.plan, credential: session.credential }),
         session.credential.proofHash,
         session.credential.signature,
         session.createdAt,
       ],
     );
+  }
 
+  /** @param {any} session */
+  function saveSession(session) {
+    writeSessionRow(session);
     persist();
   }
 
@@ -396,6 +431,7 @@ export async function openClassDatabase(options = {}) {
     listSessions,
     saveSession,
     deleteSession,
+    replaceClass,
     close,
   };
 }
