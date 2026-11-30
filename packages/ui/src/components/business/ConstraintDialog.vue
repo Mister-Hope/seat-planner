@@ -88,6 +88,13 @@ function pickSeat(cell: SeatCell, event: MouseEvent): void {
   pickingSeat.value = false;
 }
 
+/** 下拉选择固定座位（空选项转成空串，表示不固定） */
+function onFixedSeatChange(event: Event): void {
+  const { value } = event.target as HTMLSelectElement;
+
+  fixedSeatId.value = value === "none" ? "" : value;
+}
+
 /** 把某个学生已保存的限制读进表单；设为 @param studentId */
 function loadFields(studentId: string): void {
   const constraint = classState.value?.constraints.find((item) => item.studentId === studentId);
@@ -189,6 +196,20 @@ async function submit(): Promise<void> {
     return;
   }
 
+  // 固定座位必须落在所设的行/列区间里，否则该生一个候选座位都没有，等预检报错就太晚了
+  const fixed = seats.value.find((seat) => `r${seat.row}c${seat.col}` === fixedSeatId.value);
+
+  if (
+    fixed &&
+    ((rowMinValue != null && fixed.row < rowMinValue) ||
+      (rowMaxValue != null && fixed.row > rowMaxValue) ||
+      (colMinValue != null && fixed.col < colMinValue) ||
+      (colMaxValue != null && fixed.col > colMaxValue))
+  ) {
+    error.value = "固定座位不在所设的行/列区间内，该生将没有可选座位";
+    return;
+  }
+
   const mode: StudentConstraint["mode"] = fixedSeatId.value ? "fixed" : "range";
 
   busy.value = true;
@@ -266,13 +287,7 @@ async function remove(): Promise<void> {
           <select
             :value="fixedSeatValue"
             class="h-9 w-full rounded-md border border-input bg-transparent px-2 text-sm"
-            @change="
-              (event) =>
-                (fixedSeatId =
-                  (event.target as HTMLSelectElement).value === 'none'
-                    ? ''
-                    : (event.target as HTMLSelectElement).value)
-            "
+            @change="onFixedSeatChange"
           >
             <option value="none">不固定</option>
             <option
@@ -296,6 +311,7 @@ async function remove(): Promise<void> {
             class="max-h-80 overflow-auto rounded-md border p-2"
           >
             <BoardGrid
+              class="min-w-[560px]"
               :board="classState.board"
               :selected-seat-id="fixedSeatId"
               interactive

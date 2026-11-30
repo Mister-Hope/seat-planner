@@ -1,10 +1,10 @@
 import { createPinia, setActivePinia } from "pinia";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 
 import type { SessionRecord } from "@/adapters/types";
 import type { ClassState } from "@seat/core";
-import { mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 
 const memory = vi.hoisted(() => {
   const classes = new Map<string, ClassState>();
@@ -83,10 +83,6 @@ describe("个性化限制对话框", () => {
     memory.sessions.clear();
     document.body.innerHTML = "";
     setActivePinia(createPinia());
-  });
-
-  afterEach(() => {
-    document.body.innerHTML = "";
   });
 
   it("新增模式下选中学生后不会被重置，保存成功", async () => {
@@ -185,5 +181,45 @@ describe("个性化限制对话框", () => {
       colMin: 1,
       colMax: 3,
     });
+  });
+
+  it("固定座位落在行/列区间外时直接提示，不保存", async () => {
+    const store = useSeatStore();
+    await store.initialize();
+    await store.importStudents(
+      [{ studentNo: "1003", name: "王五", gender: "男", note: "", cumulativeScore: 0 }],
+      "replace",
+      "studentNo",
+    );
+    const [student] = store.activeStudents;
+
+    mount(ConstraintDialog, { props: { open: true }, attachTo: document.body });
+    await nextTick();
+
+    const selects = [...document.querySelectorAll<HTMLSelectElement>("select")];
+
+    // 0:学生 1:固定座位
+    selects[0]!.value = student!.id;
+    selects[0]!.dispatchEvent(new Event("change"));
+    await flushPromises();
+    selects[1]!.value = "r1c1";
+    selects[1]!.dispatchEvent(new Event("change"));
+    await nextTick();
+
+    const rowInputs = [...document.querySelectorAll<HTMLInputElement>('input[type="number"]')];
+
+    rowInputs[0]!.value = "3";
+    rowInputs[0]!.dispatchEvent(new Event("input"));
+    await nextTick();
+
+    const saveButton = [...document.querySelectorAll("button")].find((item) =>
+      item.textContent?.includes("保存"),
+    );
+
+    saveButton!.click();
+    await nextTick();
+
+    expect(document.body.textContent).toContain("固定座位不在所设的行/列区间内");
+    expect(store.classState?.constraints).toHaveLength(0);
   });
 });

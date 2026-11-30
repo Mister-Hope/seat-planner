@@ -53,6 +53,7 @@ describe("凭证卡片复制兜底", () => {
   });
 
   it("剪贴板不可写时把可信文本选中在对话框内，并聚焦兜底文本", async () => {
+    vi.useFakeTimers();
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
       value: { writeText: () => Promise.reject(new Error("denied")) },
@@ -63,7 +64,7 @@ describe("凭证卡片复制兜底", () => {
 
     (button!.element as HTMLElement).focus();
     await button!.trigger("click");
-    await vi.waitFor(() => expect(document.querySelector("textarea")).not.toBeNull());
+    await flushPromises();
 
     const textarea = document.querySelector<HTMLTextAreaElement>("textarea");
 
@@ -124,6 +125,37 @@ describe("凭证卡片复制兜底", () => {
 
     expect(document.querySelector("textarea")).toBeNull();
     expect(document.activeElement).toBe(other);
+    wrapper.unmount();
+  });
+
+  it("老师按 ⌘C 后清理兜底文本并恢复焦点，60 秒定时器不再抢焦点", async () => {
+    vi.useFakeTimers();
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: () => Promise.reject(new Error("denied")) },
+    });
+
+    const { wrapper } = mountInDialog();
+    const button = copyButton(wrapper);
+
+    (button!.element as HTMLElement).focus();
+    await button!.trigger("click");
+    await flushPromises();
+
+    const textarea = document.querySelector("textarea");
+
+    textarea!.dispatchEvent(new Event("copy"));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(document.querySelector("textarea")).toBeNull();
+    expect(document.activeElement).toBe(button!.element);
+
+    // copy 时已 clearTimeout，60 秒后不会再抢一次焦点
+    document.body.append(Object.assign(document.createElement("input"), { id: "later" }));
+    document.querySelector<HTMLInputElement>("#later")!.focus();
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(document.activeElement).toBe(document.querySelector("#later"));
     wrapper.unmount();
   });
 
