@@ -1,12 +1,18 @@
 <script setup lang="ts">
-import QRCode from "qrcode";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { toast } from "vue-sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { encodeCredentialString } from "@/lib/credential-string";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { encodeCompactCredentialString, encodeCredentialString } from "@/lib/credential-string";
 import { formatDateTime } from "@/lib/format";
 import { CheckCircle2, ClipboardCopy, ShieldAlert, ShieldCheck } from "@lucide/vue";
 import type { SeatingCredential } from "@seat/core";
@@ -17,32 +23,60 @@ const copied = ref("");
 
 const isWorker = computed(() => props.credential.authority === "worker");
 
-/** 自包含凭证串：二维码里放同一份文本，扫码即可粘进校验器 */
-const credentialString = computed(() => encodeCredentialString(props.credential));
-
-/** 二维码单幅最多约 1.2KB（纠错 M 级），超过就只给凭证串，避免生成一张扫不出的图 */
-const QR_TEXT_LIMIT = 1200;
-
+const qrDialogOpen = ref(false);
 const qrDataUrl = ref("");
-const qrTooLarge = computed(() => credentialString.value.length > QR_TEXT_LIMIT);
+const qrPending = ref(false);
+const qrError = ref("");
+const qrTooLarge = ref(false);
+const qrTextLength = ref(0);
 
+/** 每个二维码模块显示 3px、四周留 4 个模块静区；超过 720px 就认为单幅放不下 */
+const QR_MODULE_PX = 3;
+const QR_MARGIN_MODULES = 4;
+const QR_MAX_CANVAS = 720;
+
+let qrRequestId = 0;
+
+/** 二维码里放压缩后的凭证串（gzip + base64url），比原始 Base64 小一个数量级 */
 watch(
-  credentialString,
-  async (text) => {
-    if (text.length > QR_TEXT_LIMIT) {
-      qrDataUrl.value = "";
-      return;
-    }
+  () => props.credential,
+  async (credential) => {
+    const requestId = ++qrRequestId;
+
+    qrDataUrl.value = "";
+    qrError.value = "";
+    qrTooLarge.value = false;
+    qrPending.value = true;
 
     try {
-      qrDataUrl.value = await QRCode.toDataURL(text, {
+      const text = await encodeCompactCredentialString(credential);
+
+      // 快速切换轮次时，旧请求的结果不能覆盖新凭证
+      if (requestId !== qrRequestId) return;
+
+      qrTextLength.value = text.length;
+
+      const { default: QRCode } = await import("qrcode");
+      const qr = QRCode.create(text, { errorCorrectionLevel: "M" });
+      const width = (qr.modules.size + QR_MARGIN_MODULES * 2) * QR_MODULE_PX;
+
+      if (width > QR_MAX_CANVAS) {
+        qrTooLarge.value = true;
+        return;
+      }
+
+      const dataUrl = await QRCode.toDataURL(text, {
         errorCorrectionLevel: "M",
-        margin: 1,
-        width: 220,
+        margin: QR_MARGIN_MODULES,
+        width,
       });
-    } catch {
-      // 二维码生成失败不影响凭证本身，凭证串与 JSON 仍然可用
-      qrDataUrl.value = "";
+
+      if (requestId === qrRequestId) qrDataUrl.value = dataUrl;
+    } catch (cause) {
+      if (requestId === qrRequestId)
+        qrError.value = cause instanceof Error ? cause.message : "未知错误";
+    } finally {
+      if (requestId === qrRequestId) qrPending.value = false;
     }
   },
   { immediate: true },
@@ -160,20 +194,33 @@ async function copy(text: string, label: string): Promise<void> {
             {{ credential.shortCode }}
           </span>
         </div>
-        <div class="flex items-center gap-3 rounded-md border p-3">
-          <img
+        <div class="flex items-start gap-3 rounded-md border p-3">
+          <button
             v-if="qrDataUrl"
-            :src="qrDataUrl"
-            alt="凭证校验二维码"
-            class="size-28 shrink-0 rounded bg-white p-1"
-          />
+            type="button"
+            class="shrink-0 rounded border bg-white p-1"
+            aria-label="放大凭证二维码"
+            @click="qrDialogOpen = true"
+          >
+            <img
+              :src="qrDataUrl"
+              alt="凭证校验二维码"
+              class="size-24 [image-rendering:pixelated]"
+            />
+          </button>
           <div class="grid gap-1 text-xs">
-            <span class="text-muted-foreground">自包含校验二维码</span>
-            <span v-if="qrDataUrl">用手机扫码，把文本粘进「凭证真伪校验」即可离线核对。</span>
-            <span v-else-if="qrTooLarge"
-              >名单较大，二维码容量不足，请改用「复制凭证串」或导入数据包校验。</span
-            >
-            <span v-else>当前浏览器无法生成二维码，请使用「复制凭证串」。</span>
+            <span class="text-muted-foreground">自包含校验二维码（压缩凭证串）</span>
+            <span v-if="qrPending">正在生成二维码…</span>
+            <span v-else-if="qrDataUrl">
+              点二维码放大后用手机扫描，再把扫出的文本粘进「凭证真伪校验」即可离线核对。
+            </span>
+            <span v-else-if="qrTooLarge">
+              这份凭证压缩后仍需
+              {{ qrTextLength }} 个字符，单幅二维码放不下，请改用「复制凭证串」或校验 .seatpkg。
+            </span>
+            <span v-else>
+              二维码生成失败{{ qrError ? `：${qrError}` : "" }}，请使用「复制凭证串」。
+            </span>
           </div>
         </div>
         <div class="grid gap-1 rounded-md border p-3">
@@ -226,5 +273,22 @@ async function copy(text: string, label: string): Promise<void> {
         >
       </div>
     </CardContent>
+
+    <Dialog v-model:open="qrDialogOpen">
+      <DialogContent class="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>凭证校验二维码</DialogTitle>
+          <DialogDescription>
+            二维码里是压缩后的完整凭证，手机扫码后把文本粘进「凭证真伪校验」即可离线核对。
+          </DialogDescription>
+        </DialogHeader>
+        <img
+          v-if="qrDataUrl"
+          :src="qrDataUrl"
+          alt="凭证校验二维码大图"
+          class="mx-auto w-full max-w-[480px] [image-rendering:pixelated]"
+        />
+      </DialogContent>
+    </Dialog>
   </Card>
 </template>
