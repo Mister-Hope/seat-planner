@@ -452,25 +452,44 @@ export async function verifySeatPackage(
 
   const payload = credentialResult.payload;
 
-  // 数据包里的棋盘必须与凭证载荷里的座位一一对应（分值也一致）；过道格也算进整盘坐标集合，防止坐标被改成重复
-  const boardSeats = seatPackage.class.board.cells.filter((cell) => cell.isSeat);
-  const boardCells = new Set(
-    seatPackage.class.board.cells.map(
-      (cell) => `${cell.row},${cell.col},${cell.isSeat},${cell.score}`,
-    ),
-  );
-  const payloadCells = new Set(
-    payload.seats.map((seat) => `${seat.row},${seat.col},true,${seat.score}`),
-  );
-  const boardMatches =
-    boardSeats.length === payload.seats.length &&
-    boardCells.size === seatPackage.class.board.rows * seatPackage.class.board.cols &&
-    boardSeats.every((cell) => {
-      const match = payload.seats.find((seat) => seat.row === cell.row && seat.col === cell.col);
+  // 数据包里的棋盘必须与凭证载荷里的座位一一对应：按坐标建 Map，重复坐标直接判失败，
+  // 再双向核对，防止「删一格 + 复制另一格」仍凑够格子数
+  const boardByCoordinate = new Map<string, (typeof seatPackage.class.board.cells)[number]>();
+  let boardHasDuplicateCoordinate = false;
 
-      return match !== undefined && match.score === cell.score;
+  for (const cell of seatPackage.class.board.cells) {
+    const key = `${cell.row},${cell.col}`;
+
+    if (boardByCoordinate.has(key)) boardHasDuplicateCoordinate = true;
+    else boardByCoordinate.set(key, cell);
+  }
+
+  const payloadByCoordinate = new Map<string, (typeof payload.seats)[number]>();
+  let payloadHasDuplicateCoordinate = false;
+
+  for (const seat of payload.seats) {
+    const key = `${seat.row},${seat.col}`;
+
+    if (payloadByCoordinate.has(key)) payloadHasDuplicateCoordinate = true;
+    else payloadByCoordinate.set(key, seat);
+  }
+
+  const boardSeats = seatPackage.class.board.cells.filter((cell) => cell.isSeat);
+  const boardMatches =
+    !boardHasDuplicateCoordinate &&
+    !payloadHasDuplicateCoordinate &&
+    boardByCoordinate.size === seatPackage.class.board.rows * seatPackage.class.board.cols &&
+    boardSeats.length === payload.seats.length &&
+    boardSeats.every((cell) => {
+      const seat = payloadByCoordinate.get(`${cell.row},${cell.col}`);
+
+      return seat !== undefined && seat.score === cell.score;
     }) &&
-    [...payloadCells].every((cell) => boardCells.has(cell));
+    payload.seats.every((seat) => {
+      const cell = boardByCoordinate.get(`${seat.row},${seat.col}`);
+
+      return cell !== undefined && cell.isSeat && cell.score === seat.score;
+    });
 
   checks.push(
     check(

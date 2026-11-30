@@ -349,6 +349,24 @@ describe("数据包防篡改校验", () => {
     expect(result.checks.find((check) => check.id === "board-consistency")?.passed).toBe(false);
   });
 
+  it("删掉一格再复制另一格（总格数不变）也会被棋盘校验检出", async () => {
+    const seatPackage = await createPackageFixture();
+    const tampered = structuredClone(seatPackage);
+    const { cells } = tampered.class.board;
+    const first = cells[0]!;
+    const second = cells[1]!;
+
+    // 让第二格伪装成第一格，同时把「另一格」的坐标改成越界值，保持总格数不变
+    second.row = first.row;
+    second.col = first.col;
+    second.score = first.score;
+
+    const result = await verifySeatPackage(tampered);
+
+    expect(result.ok).toBe(false);
+    expect(result.checks.find((check) => check.id === "board-consistency")?.passed).toBe(false);
+  });
+
   it("排座时间被改 1 秒会被检出", async () => {
     const seatPackage = await createPackageFixture();
     const tampered = structuredClone(seatPackage);
