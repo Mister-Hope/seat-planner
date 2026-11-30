@@ -1,0 +1,277 @@
+import { etc, verifyAsync } from "@noble/ed25519";
+
+import type {
+  CanonicalPayload,
+  ClassState,
+  SeatPackage,
+  SeatingCredential,
+  SeatingPlan,
+} from "../types.js";
+import { computeProofHash, shortCodeFromHash, stableStringify } from "./canonical.js";
+import { buildSignatureMessage } from "./credential.js";
+import { TIMESTAMP_PUBLIC_KEY_HEX } from "./keys.js";
+
+export interface VerificationCheck {
+  id: string;
+  label: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface VerificationResult {
+  ok: boolean;
+  checks: VerificationCheck[];
+  /** 通过 hash 完整性校验后返回，供 UI 还原棋盘 */
+  payload: CanonicalPayload | null;
+}
+
+export interface VerifyOptions {
+  publicKeyHex?: string;
+}
+
+const HEX_64 = /^[0-9a-f]{64}$/;
+const HEX_SIGNATURE = /^[0-9a-f]{128}$/;
+
+function check(id: string, label: string, passed: boolean, detail: string): VerificationCheck {
+  return { id, label, passed, detail };
+}
+
+function isoText(value: unknown): value is string {
+  return typeof value === "string" && Number.isFinite(Date.parse(value));
+}
+
+/** 载荷自洽：座位不重复、每人一条、分值一致 */
+function checkPayloadIntegrity(payload: CanonicalPayload): VerificationCheck[] {
+  const checks: VerificationCheck[] = [];
+  const seatIds = new Set<string>();
+  let duplicateSeat = false;
+
+  for (const seat of payload.seats) {
+    if (seatIds.has(seat.seatId)) duplicateSeat = true;
+    seatIds.add(seat.seatId);
+  }
+
+  const assignedSeats = new Set<string>();
+  const assignedStudents = new Set<string>();
+  let badSeat = false;
+
+  for (const assignment of payload.assignments) {
+    const seat = payload.seats.find((item) => item.seatId === assignment.seatId);
+
+    if (!seat || seat.score !== assignment.seatScore) badSeat = true;
+    if (assignedSeats.has(assignment.seatId) || assignedStudents.has(assignment.studentNo))
+      badSeat = true;
+
+    assignedSeats.add(assignment.seatId);
+    assignedStudents.add(assignment.studentNo);
+  }
+
+  checks.push(
+    check(
+      "payload-structure",
+      "凭证结构",
+      payload.version === 1 &&
+        Number.isInteger(payload.round) &&
+        payload.round >= 1 &&
+        isoText(payload.timestampIso) &&
+        payload.seats.length > 0 &&
+        payload.assignments.length > 0 &&
+        !duplicateSeat &&
+        !badSeat,
+      "版本/轮次/时间/座位唯一性/分值与座位一致性",
+    ),
+  );
+
+  return checks;
+}
+
+/**
+ * 校验一张凭证（不依赖数据包）：
+ *
+ * 1. Hash 可重算且一致——任何字段（含排座时间差 1 秒）被改动都会失败；
+ * 2. 短校验码与 hash 前缀一致；
+ * 3. Worker 签章时验 Ed25519 签名；本地签发时如实标注 authority=local。
+ */
+export async function verifyCredential(
+  credential: SeatingCredential,
+  options: VerifyOptions = {},
+): Promise<VerificationResult> {
+  const checks: VerificationCheck[] = [];
+  const hashLooksValid =
+    typeof credential.proofHash === "string" && HEX_64.test(credential.proofHash);
+  let computedHash: string | null = null;
+
+  try {
+    computedHash = await computeProofHash(credential.payload);
+  } catch {
+    computedHash = null;
+  }
+
+  checks.push(
+    check(
+      "hash-match",
+      "凭证完整性（SHA-256）",
+      hashLooksValid && computedHash === credential.proofHash,
+      computedHash === credential.proofHash
+        ? `hash=${credential.proofHash.slice(0, 16)}…`
+        : "重算的 SHA-256 与凭证记录不一致：数据已被改动，或凭证格式损坏",
+    ),
+  );
+
+  checks.push(
+    check(
+      "short-code",
+      "短校验码",
+      typeof credential.shortCode === "string" &&
+        credential.shortCode === shortCodeFromHash(credential.proofHash),
+      `应为 ${shortCodeFromHash(credential.proofHash)}`,
+    ),
+  );
+
+  checks.push(...checkPayloadIntegrity(credential.payload));
+
+  const timeValid = isoText(credential.authorityTimeIso);
+  const localTimeConsistent =
+    credential.authority !== "local" ||
+    (credential.signature == null &&
+      credential.authorityTimeIso === credential.payload.timestampIso);
+
+  checks.push(
+    check(
+      "time",
+      "时间戳",
+      timeValid && localTimeConsistent,
+      credential.authority === "local"
+        ? `本地时间签发：${credential.authorityTimeIso}（离线降级，无法证明权威 UTC）`
+        : `权威 UTC：${credential.authorityTimeIso}`,
+    ),
+  );
+
+  if (credential.authority === "worker") {
+    const publicKeyHex = options.publicKeyHex ?? TIMESTAMP_PUBLIC_KEY_HEX;
+    let signatureValid = false;
+    let detail = "缺少 Ed25519 签名";
+
+    if (credential.signature && HEX_SIGNATURE.test(credential.signature)) {
+      try {
+        signatureValid = await verifyAsync(
+          etc.hexToBytes(credential.signature),
+          new TextEncoder().encode(
+            buildSignatureMessage(credential.proofHash, credential.authorityTimeIso),
+          ),
+          etc.hexToBytes(publicKeyHex),
+        );
+        detail = signatureValid
+          ? `公钥 ${publicKeyHex.slice(0, 12)}… 验签通过`
+          : "签名与公钥不匹配：凭证或时间被改动过";
+      } catch {
+        detail = "签名格式错误，无法验签";
+      }
+    }
+
+    checks.push(check("signature", "Ed25519 数字签名", signatureValid, detail));
+  } else {
+    checks.push(
+      check("signature", "Ed25519 数字签名", true, "本地签发，无 Worker 签名（按设计降级）"),
+    );
+  }
+
+  return {
+    ok: checks.every((item) => item.passed),
+    checks,
+    payload: computedHash === credential.proofHash ? credential.payload : null,
+  };
+}
+
+function comparePlanWithPayload(
+  plan: SeatingPlan,
+  payload: CanonicalPayload,
+  config: ClassState["config"],
+): VerificationCheck {
+  const expectedAssignments = [...plan.assignments]
+    .sort((left, right) =>
+      left.studentId < right.studentId ? -1 : left.studentId > right.studentId ? 1 : 0,
+    )
+    .map((assignment) => ({
+      studentNo: assignment.studentNo,
+      name: assignment.name,
+      seatId: assignment.seatId,
+      seatScore: assignment.seatScore,
+      cumScoreBefore: assignment.cumulativeBefore,
+    }));
+
+  const reasons: string[] = [];
+
+  if (plan.round !== payload.round) reasons.push(`轮次 ${plan.round} ≠ ${payload.round}`);
+  if (config.name !== payload.className) reasons.push("班级名不一致");
+  if (plan.generatedAt !== payload.timestampIso) reasons.push("排座时间不一致");
+  if (stableStringify(expectedAssignments) !== stableStringify(payload.assignments)) {
+    reasons.push("排座名单/座位/分值/累计分与凭证载荷不一致");
+  }
+
+  return check(
+    "round-consistency",
+    "凭证与数据包一致",
+    reasons.length === 0,
+    reasons.length === 0 ? "排座结果与凭证载荷完全一致" : reasons.join("；"),
+  );
+}
+
+/** 校验 .seatpkg 数据包：除了凭证自身，还交叉核对「数据包里的棋盘/结果」是否被改过。 老师导入后可以继续编辑并抽下一轮，所以只校验数据包内的一致性，不要求与当前在线数据一致。 */
+export async function verifySeatPackage(
+  seatPackage: SeatPackage,
+  options: VerifyOptions = {},
+): Promise<VerificationResult> {
+  const checks: VerificationCheck[] = [
+    check(
+      "package-format",
+      "数据包格式",
+      seatPackage.format === "seat-package" && seatPackage.version === 1,
+      `${seatPackage.format} v${seatPackage.version}`,
+    ),
+  ];
+
+  if (!seatPackage.lastRound) {
+    checks.push(check("no-round", "凭证", true, "该数据包尚未排过座位，无凭证可验"));
+
+    return { ok: checks.every((item) => item.passed), checks, payload: null };
+  }
+
+  const credentialResult = await verifyCredential(seatPackage.lastRound.credential, options);
+
+  checks.push(...credentialResult.checks);
+
+  // 数据包里的棋盘必须与凭证载荷里的座位一一对应（分值也一致）
+  const boardSeats = seatPackage.class.board.cells.filter((cell) => cell.isSeat);
+  const payloadSeats = seatPackage.lastRound.credential.payload.seats;
+  const boardMatches =
+    boardSeats.length === payloadSeats.length &&
+    boardSeats.every((cell) => {
+      const match = payloadSeats.find((seat) => seat.row === cell.row && seat.col === cell.col);
+
+      return match !== undefined && match.score === cell.score;
+    });
+
+  checks.push(
+    check(
+      "board-consistency",
+      "棋盘与凭证一致",
+      boardMatches,
+      boardMatches ? `${boardSeats.length} 个座位完全一致` : "数据包棋盘被改动，与凭证记录不符",
+    ),
+  );
+
+  checks.push(
+    comparePlanWithPayload(
+      seatPackage.lastRound.plan,
+      seatPackage.lastRound.credential.payload,
+      seatPackage.class.config,
+    ),
+  );
+
+  return {
+    ok: checks.every((item) => item.passed),
+    checks,
+    payload: credentialResult.payload,
+  };
+}

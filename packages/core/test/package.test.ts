@@ -1,0 +1,173 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  buildCanonicalPayload,
+  buildPrintableSeatSheet,
+  createDefaultClassState,
+  createSeatPackage,
+  generateSeatingPlan,
+  issueLocalCredential,
+  parseSeatPackage,
+  serializeSeatPackage,
+  verifySeatPackage,
+} from "../src/index.js";
+import type { ClassState, SeatPackage } from "../src/index.js";
+import { makeBoard, makeStudent, seededRandom } from "./helpers.js";
+
+function createClassState(): ClassState {
+  const base = createDefaultClassState({
+    id: "class-1",
+    name: "测试班",
+    rows: 3,
+    cols: 3,
+    now: new Date("2026-03-01T08:00:00.000Z"),
+  });
+
+  return {
+    ...base,
+    board: makeBoard(3, 3, { "1,1": -1, "3,3": 2 }),
+    students: [
+      makeStudent("s1", "张三", 3),
+      makeStudent("s2", "李四", 0),
+      makeStudent("s3", "王五", -3),
+    ],
+  };
+}
+
+async function createPackageFixture(): Promise<SeatPackage> {
+  const classState = createClassState();
+  const result = generateSeatingPlan({
+    config: classState.config,
+    board: classState.board,
+    students: classState.students,
+    constraints: classState.constraints,
+    random: seededRandom(5),
+  });
+
+  if (!result.ok) throw new Error("夹具排座应成功");
+
+  const payload = buildCanonicalPayload({
+    plan: result.plan,
+    config: classState.config,
+    board: classState.board,
+  });
+  const credential = await issueLocalCredential(payload);
+
+  return createSeatPackage(classState, { plan: result.plan, credential });
+}
+
+describe("数据包导出/导入", () => {
+  it("序列化与解析可往返", async () => {
+    const seatPackage = await createPackageFixture();
+    const parsed = parseSeatPackage(serializeSeatPackage(seatPackage));
+
+    expect(parsed).toEqual(seatPackage);
+    expect(parsed.lastRound?.plan.assignments).toHaveLength(3);
+  });
+
+  it("损坏/异版本/缺字段时给人话报错", () => {
+    expect(() => parseSeatPackage("{")).toThrow(/不是合法的 JSON/);
+    expect(() => parseSeatPackage("null")).toThrow(/内容为空/);
+    expect(() => parseSeatPackage('{"format":"other","version":1}')).toThrow(/不是本系统的/);
+    expect(() =>
+      parseSeatPackage(
+        JSON.stringify({ format: "seat-package", version: 9, class: { config: { name: "x" } } }),
+      ),
+    ).toThrow(/版本 9 不受支持/);
+    expect(() =>
+      parseSeatPackage(
+        JSON.stringify({
+          format: "seat-package",
+          version: 1,
+          class: {
+            config: { name: "x" },
+            board: { rows: 2, cols: 2, podium: "top", cells: [{}] },
+            students: [],
+            constraints: [],
+          },
+        }),
+      ),
+    ).toThrow(/尺寸与格子数不一致/);
+  });
+});
+
+describe("数据包防篡改校验", () => {
+  it("原封不动的数据包通过，并还原棋盘载荷", async () => {
+    const seatPackage = await createPackageFixture();
+    const result = await verifySeatPackage(seatPackage);
+
+    expect(result.ok).toBe(true);
+    expect(result.payload?.assignments).toHaveLength(3);
+    expect(result.checks.map((check) => check.id)).toContain("board-consistency");
+    expect(result.checks.map((check) => check.id)).toContain("round-consistency");
+  });
+
+  it("修改数据包里的座位分会被检出", async () => {
+    const seatPackage = await createPackageFixture();
+    const tampered: SeatPackage = structuredClone(seatPackage);
+
+    tampered.class.board.cells[0]!.score = 2;
+
+    const result = await verifySeatPackage(tampered);
+
+    expect(result.ok).toBe(false);
+    expect(result.checks.find((check) => check.id === "board-consistency")?.passed).toBe(false);
+  });
+
+  it("修改排座结果里的座位分会被检出", async () => {
+    const seatPackage = await createPackageFixture();
+    const tampered: SeatPackage = structuredClone(seatPackage);
+
+    tampered.lastRound!.plan.assignments[0]!.seatId = "r3c3";
+
+    const result = await verifySeatPackage(tampered);
+
+    expect(result.ok).toBe(false);
+    expect(result.checks.find((check) => check.id === "round-consistency")?.passed).toBe(false);
+  });
+
+  it("直接改凭证载荷会被 hash 检出", async () => {
+    const seatPackage = await createPackageFixture();
+    const tampered: SeatPackage = structuredClone(seatPackage);
+
+    tampered.lastRound!.credential.payload.className = "伪造班级";
+
+    const result = await verifySeatPackage(tampered);
+
+    expect(result.ok).toBe(false);
+    expect(result.checks.find((check) => check.id === "hash-match")?.passed).toBe(false);
+  });
+
+  it("尚未排座的数据包只校验格式", async () => {
+    const seatPackage = createSeatPackage(createClassState(), null);
+    const result = await verifySeatPackage(seatPackage);
+
+    expect(result.ok).toBe(true);
+    expect(result.checks.map((check) => check.id)).toEqual(["package-format", "no-round"]);
+  });
+});
+
+describe("打印版座位表模型", () => {
+  it("按棋盘矩阵生成可读文本，讲台方向与凭证信息保留", async () => {
+    const seatPackage = await createPackageFixture();
+    const { class: classState, lastRound } = seatPackage;
+    const sheet = buildPrintableSeatSheet({
+      config: classState.config,
+      board: classState.board,
+      plan: lastRound!.plan,
+      credential: lastRound!.credential,
+    });
+
+    expect(sheet.title).toContain("第 1 轮座位表");
+    expect(sheet.rows).toHaveLength(3);
+    expect(sheet.rows[0]).toHaveLength(3);
+    expect(sheet.podiumPosition).toBe("top");
+    expect(sheet.proofHash).toBe(lastRound!.credential.proofHash);
+    expect(sheet.shortCode).toHaveLength(12);
+
+    const seatTexts = sheet.rows.flat().filter((cell) => cell.kind === "seat");
+
+    expect(seatTexts.every((cell) => cell.text.length > 0)).toBe(true);
+    expect(sheet.legend).toContain("分值图例");
+  });
+});
