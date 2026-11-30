@@ -22,6 +22,7 @@ export default defineConfig({
     outDir: "dist",
     target: "es2022",
     sourcemap: true,
-    worker: { format: "es" },
   },
+  // 时间戳签名校验用 ES module worker
+  worker: { format: "es" },
 });
