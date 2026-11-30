@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 
 import type { ClassSummary, SessionRecord } from "@/adapters";
 import { createStorageAdapter } from "@/adapters";
+import { cloneState } from "@/lib/clone";
 import type {
   ClassState,
   ImportedStudentRow,
@@ -368,7 +369,13 @@ export const useSeatStore = defineStore("seat", () => {
     const now = new Date().toISOString();
 
     try {
-      const payload = buildCanonicalPayload({ plan, config: state.config, board: state.board });
+      const payload = buildCanonicalPayload({
+        plan,
+        config: state.config,
+        board: state.board,
+        // 凭证记录「确认采纳」的时间，而不是预览生成的时间
+        timestampIso: new Date().toISOString(),
+      });
       const issued = await issueCredential(payload, {
         endpoint: workerEndpoint.value.trim() || undefined,
       });
@@ -376,13 +383,13 @@ export const useSeatStore = defineStore("seat", () => {
       // 快照 = 本轮结算后的完整班级状态：历史重导出、撤销都要靠它，不能依赖「当前」棋盘
       const snapshot: ClassState = {
         config: { ...state.config, currentRound: plan.round, updatedAt: now },
-        board: structuredClone(state.board),
-        students: structuredClone(
+        board: cloneState(state.board),
+        students: cloneState(
           applyRoundToStudents(state.students, plan.assignments, state.constraints, {
             constrainedStudentsSkipAccumulation: state.config.constrainedStudentsSkipAccumulation,
           }),
         ),
-        constraints: structuredClone(state.constraints),
+        constraints: cloneState(state.constraints),
       };
 
       const session: SessionRecord = {
@@ -443,13 +450,13 @@ export const useSeatStore = defineStore("seat", () => {
           currentRound: Math.max(0, latest.round - 1),
           updatedAt: new Date().toISOString(),
         },
-        board: structuredClone(state.board),
+        board: cloneState(state.board),
         students: state.students.map((student) => {
           const value = before.get(student.id);
 
           return value === undefined ? student : { ...student, cumulativeScore: value };
         }),
-        constraints: structuredClone(state.constraints),
+        constraints: cloneState(state.constraints),
       };
 
       await adapter.deleteSession(latest.id);
@@ -521,7 +528,7 @@ export const useSeatStore = defineStore("seat", () => {
       throw new Error(`数据包校验未通过：${failed}`);
     }
 
-    const source = structuredClone(seatPackage.class);
+    const source = cloneState(seatPackage.class);
     const now = new Date().toISOString();
     const currentId = classState.value?.config.id;
 
@@ -569,7 +576,7 @@ export const useSeatStore = defineStore("seat", () => {
             })),
           },
           credential: lastRound.credential,
-          snapshot: structuredClone(source),
+          snapshot: cloneState(source),
         }
       : null;
 
@@ -580,10 +587,28 @@ export const useSeatStore = defineStore("seat", () => {
   }
 
   function setWorkerEndpoint(endpoint: string): void {
-    workerEndpoint.value = endpoint;
+    const value = endpoint.trim();
+
+    if (value.length > 0) {
+      let url: URL;
+
+      try {
+        url = new URL(value);
+      } catch {
+        throw new Error("Worker 地址不是合法的 URL");
+      }
+
+      // 只有本地联调允许明文；公网必须是 https，否则签名时间可被中间人篡改
+      const isLocal = url.hostname === "localhost" || url.hostname === "127.0.0.1";
+
+      if (url.protocol !== "https:" && !isLocal)
+        throw new Error("Worker 地址必须使用 https://（本地联调可用 localhost）");
+    }
+
+    workerEndpoint.value = value;
 
     if (typeof localStorage !== "undefined") {
-      localStorage.setItem(WORKER_ENDPOINT_KEY, endpoint);
+      localStorage.setItem(WORKER_ENDPOINT_KEY, value);
     }
   }
 

@@ -102,6 +102,14 @@ const oxlintConfig: OxlintConfig = defineHopeConfig(
     },
   },
   {
+    // 四步流程的状态机集中在一个 Pinia store 里（名单/棋盘/规则/排座/凭证互相牵连），
+    // 拆成多个 store 会引入跨 store 的循环依赖；行数上限对这类聚合文件不适用
+    files: ["packages/ui/src/stores/seat.ts"],
+    rules: {
+      "max-lines": "off",
+    },
+  },
+  {
     // `packages/ui/src/components/ui/**` 是 shadcn-vue 生成的上游结构：
     // 组件 .vue 从同目录 index.ts 取 variants，天然形成 import 环；
     // 其余几条也都是生成代码的固定写法。只关掉这几条风格规则，error 级规则照常生效。

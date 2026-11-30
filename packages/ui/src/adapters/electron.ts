@@ -1,3 +1,4 @@
+import { cloneState } from "@/lib/clone";
 import type { ClassState } from "@seat/core";
 
 import type { ClassSummary, SeatDesktopBridge, SessionRecord, StorageAdapter } from "./types.js";
@@ -15,7 +16,7 @@ export class ElectronAdapter implements StorageAdapter {
   }
 
   async saveClass(state: ClassState): Promise<void> {
-    await this.bridge.saveClass(state);
+    await this.bridge.saveClass(cloneState(state));
   }
 
   async deleteClass(id: string): Promise<void> {
@@ -27,7 +28,7 @@ export class ElectronAdapter implements StorageAdapter {
   }
 
   async saveSession(session: SessionRecord): Promise<void> {
-    await this.bridge.saveSession(session);
+    await this.bridge.saveSession(cloneState(session));
   }
 
   async deleteSession(id: string): Promise<void> {
@@ -35,6 +36,6 @@ export class ElectronAdapter implements StorageAdapter {
   }
 
   async replaceClass(state: ClassState, session: SessionRecord | null): Promise<void> {
-    await this.bridge.replaceClass(state, session);
+    await this.bridge.replaceClass(cloneState(state), session ? cloneState(session) : null);
   }
 }

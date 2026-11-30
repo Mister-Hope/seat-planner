@@ -1,3 +1,4 @@
+import { cloneState } from "@/lib/clone";
 import type { ClassState } from "@seat/core";
 
 import { SeatDatabase } from "./seat-db.js";
@@ -31,11 +32,13 @@ export class IndexedDbAdapter implements StorageAdapter {
   }
 
   async saveClass(state: ClassState): Promise<void> {
+    const plain = cloneState(state);
+
     await this.db.classes.put({
-      ...state,
-      id: state.config.id,
-      name: state.config.name,
-      updatedAt: state.config.updatedAt,
+      ...plain,
+      id: plain.config.id,
+      name: plain.config.name,
+      updatedAt: plain.config.updatedAt,
     });
   }
 
@@ -53,7 +56,7 @@ export class IndexedDbAdapter implements StorageAdapter {
   }
 
   async saveSession(session: SessionRecord): Promise<void> {
-    await this.db.sessions.put(session);
+    await this.db.sessions.put(cloneState(session));
   }
 
   async deleteSession(id: string): Promise<void> {

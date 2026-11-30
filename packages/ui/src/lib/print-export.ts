@@ -10,6 +10,8 @@ import type {
 } from "@seat/core";
 import { buildPrintableSeatSheet } from "@seat/core";
 
+import { sanitizeFileName } from "./download";
+
 const GRID_BACKGROUND: Record<SeatScore, string> = {
   "2": "#a7f3d0",
   "1": "#d1fae5",
@@ -130,5 +132,5 @@ export async function exportSeatSheetXlsx(input: PrintExportInput): Promise<void
     columns: Array.from({ length: columnCount }, () => ({ width: 16 })),
   });
 
-  await file.toFile(`${sheet.className}-第${sheet.round}轮座位表.xlsx`);
+  await file.toFile(sanitizeFileName(`${sheet.className}-第${sheet.round}轮座位表.xlsx`));
 }

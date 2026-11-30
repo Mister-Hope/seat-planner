@@ -86,12 +86,18 @@ async function confirm(): Promise<void> {
 
   try {
     const issued = await store.confirmPlan();
+    const degraded = issued.authority === "local" && workerEndpoint.value.trim().length > 0;
 
-    toast.success(
-      issued.authority === "worker"
-        ? "已采纳本轮结果，并取得 Worker 权威签章"
-        : "已采纳本轮结果（离线：本地时间签发）",
-    );
+    // 配了 Worker 却降级成本地时间，必须明确告诉老师，而不是静默降级
+    if (degraded) {
+      toast.warning("签章服务不可达，已降级为本地时间签发（仍可校验防篡改）", { duration: 8000 });
+    } else {
+      toast.success(
+        issued.authority === "worker"
+          ? "已采纳本轮结果，并取得 Worker 权威签章"
+          : "已采纳本轮结果（离线：本地时间签发）",
+      );
+    }
   } catch (cause) {
     toast.error(cause instanceof Error ? cause.message : "确认失败");
   } finally {
@@ -130,8 +136,12 @@ async function exportPackage(): Promise<void> {
 }
 
 function saveEndpoint(): void {
-  store.setWorkerEndpoint(endpointDraft.value.trim());
-  toast.success(endpointDraft.value.trim() ? "签章服务地址已保存" : "已切换为本地时间签发");
+  try {
+    store.setWorkerEndpoint(endpointDraft.value);
+    toast.success(endpointDraft.value.trim() ? "签章服务地址已保存" : "已切换为本地时间签发");
+  } catch (cause) {
+    toast.error(cause instanceof Error ? cause.message : "签章服务地址不合法");
+  }
 }
 </script>
 
