@@ -243,8 +243,6 @@ seat-planner/
 ### 4.1 SQLite 数据库 Schema（Electron 端）
 
 ```sql
-PRAGMA foreign_keys = ON;
-
 -- 1. 班级表（班级间完全独立）
 CREATE TABLE IF NOT EXISTS classes (
   id TEXT PRIMARY KEY,                  -- UUID v4
@@ -256,7 +254,7 @@ CREATE TABLE IF NOT EXISTS classes (
   podium_position TEXT DEFAULT 'top',   -- 讲台位置 'top' | 'bottom'
   seats_json TEXT NOT NULL,             -- 整个棋盘对象 {rows, cols, podium, cells}
   constrained_skip_accum INTEGER NOT NULL DEFAULT 0, -- 「特殊照顾本轮不累计」开关
-  current_round INTEGER NOT NULL DEFAULT 0, -- 当前已完成轮次
+  current_round INTEGER NOT NULL DEFAULT 1, -- 当前轮次（1 = 还没排过座）
   created_at TEXT NOT NULL,             -- ISO 8601 字符串
   updated_at TEXT NOT NULL
 );
@@ -269,9 +267,8 @@ CREATE TABLE IF NOT EXISTS students (
   name TEXT NOT NULL,                   -- 姓名
   gender TEXT DEFAULT '',
   extra_json TEXT DEFAULT '{}',         -- 额外导入信息
-  cumulative_score INTEGER NOT NULL DEFAULT 0, -- 历史累计好坏分值
-  is_active INTEGER NOT NULL DEFAULT 1, -- 1=在班参与排座, 0=已转出归档
-  FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE
+  cumulative_score REAL NOT NULL DEFAULT 0, -- 历史累计好坏分值
+  is_active INTEGER NOT NULL DEFAULT 1 -- 1=在班参与排座, 0=已转出归档
 );
 
 -- 3. 个性化座位要求表（可随时增删改）
@@ -288,9 +285,7 @@ CREATE TABLE IF NOT EXISTS student_constraints (
   col_max INTEGER,                      -- 列区间结束
   score_min INTEGER,                    -- 分值区间下限 (-2~+2, NULL表示不限分值)
   score_max INTEGER,                    -- 分值区间上限
-  ignore_score_in_cum INTEGER NOT NULL DEFAULT 0, -- 可选：1=本轮特殊照顾不计入后续累计分
-  FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE,
-  FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE
+  ignore_score_in_cum INTEGER NOT NULL DEFAULT 0 -- 可选：1=本轮特殊照顾不计入后续累计分
 );
 
 -- 4. 历史排座会话记录表（不可变审计快照）
@@ -304,18 +299,17 @@ CREATE TABLE IF NOT EXISTS seating_sessions (
   result_json TEXT NOT NULL,            -- [{studentId, name, studentNo, seatId, row, col, seatScore, cumBefore, cumAfter, flags}]
   proof_hash TEXT,                      -- SHA-256 摘要（旧版本迁移数据可为空）
   proof_signature TEXT,                 -- Ed25519 签名（可选）
-  created_at TEXT NOT NULL,             -- ISO 8601 字符串
-  FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE
+  created_at TEXT NOT NULL              -- ISO 8601 字符串
 );
 ```
 
-> **实现说明（与上表的差异是刻意的）**
+> **实现说明**
 >
-> - 桌面端用 `sql.js`（WASM SQLite）实现，`PRAGMA foreign_keys` 默认关闭，删除班级/撤销轮次都在**应用层单事务**里按顺序清理 `students → student_constraints → seating_sessions → classes`，比依赖外键更可控；
-> - 时间列统一存 ISO 8601 文本（`TEXT`），便于跨时区显示与 JSON 快照直接比对；
-> - `seats_json` 存整个棋盘对象而不是单个格子数组，恢复时不用再拼装 `rows/cols/podium`；
+> - 表结构与上面的 DDL 一致；没有声明 `FOREIGN KEY`，删除班级/撤销轮次都在**应用层单事务**里按顺序清理 `students → student_constraints → seating_sessions → classes`（连接仍开启 `PRAGMA foreign_keys = ON`，便于以后补约束）；
+> - 时间列统一存 ISO 8601 文本（`created_at`/`updated_at`），排座时刻保留 `timestamp_ms INTEGER`；
+> - `seats_json` 存整个棋盘对象 `{rows, cols, podium, cells}`，恢复时不用再拼装；
 > - `config_snapshot_json` 存本轮**结算后的完整班级快照**（`ClassState`），历史回看与重导出都用它，避免老师之后改了棋盘导致旧轮次凭证对不上；
-> - 多一个 `constrained_skip_accum` 列，对应「特殊照顾本轮不累计幸运分」开关。
+> - `constrained_skip_accum` 对应「特殊照顾本轮不累计幸运分」开关。
 
 ---
 
@@ -381,7 +375,7 @@ CREATE TABLE IF NOT EXISTS seating_sessions (
 
 ```typescript
 interface ProofPayload {
-  version: 1;
+  version: 2; // v1 = 旧版：允许排座时间与签章时间相差一次往返（≤10 分钟）；v2 = 确认时把两者对齐
   className: string;
   round: number;
   timestampIso: string; // 排座时间（如 "2026-11-29T16:40:00.123Z"）
@@ -521,4 +515,4 @@ workers/timestamp-signer  Cloudflare Worker：只用权威 UTC + Ed25519 私钥�
 > - 给 Worker 加访问控制（Cloudflare Access / 来源校验 / API Key），只允许自己的客户端调用；
 > - 用 `wrangler secret put TIMESTAMP_PRIVATE_KEY` 写入自己生成的私钥，并同步替换 `packages/core/src/crypto/keys.ts` 里的内置公钥与 keyId；
 > - 仓库里的演示私钥 `workers/timestamp-signer/.dev.vars.example` 仅用于本地联调，**不要部署到公网**；
-> - 校验器会把「权威时间与排座时间相差超过 10 分钟」判为失败，阻止旧结果重新签章。
+> - 凭证载荷有版本：`version: 2` 要求排座时间与凭证时间**严格相等**；旧版 `version: 1` 允许相差 ≤10 分钟（签章往返），但反向倒签一律判失败，阻止旧结果重新签章。
