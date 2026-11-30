@@ -15,7 +15,7 @@ pnpm workspace，四个包：
 
 ## 2. 环境与依赖铁律
 
-- Node ≥ 22，pnpm 12（用仓库 `packageManager` 指定的版本；`corepack enable` 后自动生效）。
+- Node ≥ 22.18（`engines.node` 的下限；提交钩子 `node scripts/verifyCommit.ts` 直接跑 TS，依赖 22.18+ 的类型擦除），pnpm 12（用仓库 `packageManager` 指定的版本；`corepack enable` 后自动生效）。
 - **只用默认全局 store**：`pnpm install`，不加任何 `--store-dir` / `--virtual-store-dir`，不在仓库内生成 `.pnpm-store`，不改 `.npmrc`/`pnpm-workspace.yaml` 的 store 配置。安装后可用 `grep storeDir node_modules/.modules.yaml` 校验仍是全局路径。
 - `pnpm-workspace.yaml` 把 `xlsx` 固定到 `vendor/xlsx-0.20.3.tgz`（SheetJS 官方 tarball 已不在 npm registry），升级时同步替换 tarball。
 - `allowBuilds.electron: false`：日常 install 不下载 ~100 MB Electron 二进制。需要跑桌面端或打包时，在 `packages/electron` 下执行：
@@ -51,10 +51,10 @@ CI 在 Node 22 与 26 上跑 `lint:check`、`typecheck`、`test`、`build`；提
 2. **历史快照**：`SessionRecord.snapshot` 是确认时的完整 `ClassState`（**结算后**）。历史回看、重导出、撤销都必须用快照，不能用当前班级状态——否则老师改完棋盘，旧轮次凭证就对不上了。
 3. **凭证载荷**：`CanonicalPayload.version = 2`，要求 `plan.generatedAt === timestampIso`；`version = 1` 的旧凭证允许 10 分钟容差。规范化字段顺序见 `packages/core/src/crypto/canonical.ts`，**不要随意加字段或改顺序**。
 4. **固定座位**：已指定固定座位的学生，该座位必须从其他人的候选池中剔除；同一座位不能被两人锁定（对话框与 `precheck` 双重拦截）。
-5. **学号是选填**：空学号、重复学号都是合法数据，学生判重与凭证匹配**只看座位**，不要拿 `studentNo` 当唯一键。
+5. **学号是选填**：空学号、重复学号都是合法数据，不要拿 `studentNo` 当唯一键。凭证/棋盘匹配按座位（`seatId`）比对；增量导入（`mergeImportedStudents`）默认按学号匹配、也允许按姓名匹配，这是学生身份识别，不是凭证判重。
 6. **确认/撤销是单事务**：走 `commitPlan` / `commitUndo`，期间 `mutating` 会冻结编辑与跳步；不要在页面层自己拼多次写入。
 7. **preload 是 sandbox + CJS**：不能 `require` 相对文件、不能用 ESM 语法；渲染层依赖 `window.seatApi` 是否存在来选适配器，preload 加载失败会静默退回 IndexedDB，改动后务必实测桌面端确实写进了 sql.js。
-8. **导入不可信**：`.seatpkg` / 凭证串都要过 `decodeAnyCredential*` 的校验与大小上限，导入必须走二次确认（覆盖 / 作为副本 / 取消）。
+8. **导入不可信**：`.seatpkg` 先过 `parseSeatPackage` 结构校验，再由 `verifySeatPackage` 交叉核对哈希、签名、棋盘、名单/累计分、时间与排座一致性（当前无文件大小上限）；凭证串走 `decodeCredentialString`（64 KB 上限）解析后再验签。导入与现有班级冲突时必须二次确认（覆盖「班级名」/ 作为新班级导入 / 取消），无冲突时直接作为新班级导入。
 9. **Vue 响应式对象不能 `structuredClone`**：需要深拷贝时用 `cloneState`（JSON 序列化）。
 
 ## 5. 测试与验证
@@ -75,7 +75,7 @@ CI 在 Node 22 与 26 上跑 `lint:check`、`typecheck`、`test`、`build`；提
 
 ## 7. 提交与审查
 
-- 提交信息 `<type>(<scope>): subject`，subject ≤ 50 字符、动词开头、小写。`type` 用 conventional 类型（`feat`/`fix`/`docs`/`test`/`refactor`/`chore`/`ci`/`build`/`perf`/`style`/`revert`）；`scope` 必须是 `core`、`ui`、`electron`、`worker`、`deps`、`docs`、`release` 之一，跨包改动省略 scope。钩子会用 `@mr-hope/verify-commit-message` 校验。
+- 提交信息 `<type>(<scope>): subject`，subject ≤ 50 字符、动词开头、小写。`type` 用 `feat`/`fix`/`docs`/`style`/`refactor`/`perf`/`test`/`workflow`/`build`/`ci`/`chore`/`types`/`release`；回滚用 `revert: <type>(<scope>): <subject>` 的前缀形式（裸 `revert:` 会被钩子拒绝）。`scope` 必须是 `core`、`ui`、`electron`、`worker`、`deps`、`docs`、`release` 之一，跨包改动省略 scope。钩子会用 `@mr-hope/verify-commit-message` 校验。
 - 分阶段提交，一次提交只做一件事，保证每个提交都能独立回滚。
 - **所有涉及代码的改动都必须由独立子代理/审查者看过**再合入；初始化、纯文档类改动可以不审。审查结论以「可交付 / 0 阻塞」为准，报告里指出的问题要么修，要么在 PR 描述里说明为什么不修。
 

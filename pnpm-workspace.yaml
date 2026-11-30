@@ -7,7 +7,7 @@ virtualStoreType: global
 
 allowBuilds:
   # electron 的 postinstall 会下载 ~100MB 二进制；日常 install / CI 保持轻量，
-  # 真正需要运行或打包桌面端时再单独安装（见 packages/electron/README.md）。
+  # 真正需要运行或打包桌面端时再单独安装（见 AGENTS.md §2）。
   electron: false
   # electron-builder 的传递依赖，只有做 Squirrel 安装包才需要它的 postinstall（我们走 nsis/dmg）。
   electron-winstaller: false
