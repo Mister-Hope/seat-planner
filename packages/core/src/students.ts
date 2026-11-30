@@ -54,9 +54,14 @@ export function mergeImportedStudents(
 ): MergeStudentsResult {
   const idFactory = options.idFactory ?? (() => globalThis.crypto.randomUUID());
   const key = options.matchKey ?? "studentNo";
-  const activeExisting = existing.filter((student) => student.isActive);
+  // 已转出的老生也要参与匹配：他们回流时得接上原来的累计分（活跃的优先认领）
+  const activeExisting = [
+    ...existing.filter((student) => student.isActive),
+    ...existing.filter((student) => !student.isActive),
+  ];
   const byStudentNo = new Map<string, Student>();
   const byName = new Map<string, Student | null>();
+  const byNameQueue = new Map<string, Student[]>();
 
   for (const student of activeExisting) {
     const studentNo = student.studentNo.trim();
@@ -64,28 +69,75 @@ export function mergeImportedStudents(
 
     if (studentNo.length > 0 && !byStudentNo.has(studentNo)) byStudentNo.set(studentNo, student);
 
-    // null = 班里有同名同学，无法判断该匹配谁
-    if (name.length > 0) byName.set(name, byName.has(name) ? null : student);
+    if (name.length > 0) {
+      // null = 班里有同名同学，无法唯一定位
+      byName.set(name, byName.has(name) ? null : student);
+
+      const queue = byNameQueue.get(name) ?? [];
+
+      queue.push(student);
+      byNameQueue.set(name, queue);
+    }
   }
 
   const matchedIds = new Set<string>();
 
-  /** 主键优先、另一个字段兜底；已被前面的行认领过的老生不再重复匹配 */
+  /**
+   * 主键优先，另一个字段只在「本次主键字段为空」或「老生主键字段为空」时兜底：
+   *
+   * - 学号不同但同名的，是转学来的新同学，不能把老生的累计分并过去；
+   * - 没填学号时按姓名认领，重名则按名单出现顺序依次匹配，尽量保留累计分。
+   */
   function findPrevious(row: ImportedStudentRow): Student | undefined {
     const studentNo = row.studentNo.trim();
     const name = row.name.trim();
-    const primaryValue = key === "studentNo" ? studentNo : name;
-    const primary = key === "studentNo" ? byStudentNo : byName;
-    const secondaryValue = key === "studentNo" ? name : studentNo;
-    const secondary = key === "studentNo" ? byName : byStudentNo;
 
-    const candidates = [
-      primaryValue.length > 0 ? primary.get(primaryValue) : undefined,
-      secondaryValue.length > 0 ? secondary.get(secondaryValue) : undefined,
-    ];
+    function matchByName(): Student | undefined {
+      if (name.length === 0) return undefined;
 
-    for (const candidate of candidates)
-      if (candidate && !matchedIds.has(candidate.id)) return candidate;
+      const unique = byName.get(name);
+
+      if (unique && !matchedIds.has(unique.id)) return unique;
+
+      // 重名歧义：按出现顺序认领第一个还没被认领的同名学生
+      const queue = byNameQueue.get(name) ?? [];
+
+      return queue.find((student) => !matchedIds.has(student.id));
+    }
+
+    if (key === "studentNo") {
+      if (studentNo.length > 0) {
+        const byNumber = byStudentNo.get(studentNo);
+
+        if (byNumber && !matchedIds.has(byNumber.id)) return byNumber;
+
+        // 老生记录里没有学号、这次名单补上了：按姓名认领，算同一人
+        const byNameWithBlankNumber = matchByName();
+
+        if (byNameWithBlankNumber && byNameWithBlankNumber.studentNo.trim().length === 0)
+          return byNameWithBlankNumber;
+
+        return undefined;
+      }
+
+      return matchByName();
+    }
+
+    const byUniqueName = name.length > 0 ? byName.get(name) : undefined;
+
+    if (byUniqueName && !matchedIds.has(byUniqueName.id)) return byUniqueName;
+
+    if (name.length > 0) {
+      const queueMatch = matchByName();
+
+      if (queueMatch) return queueMatch;
+    }
+
+    if (studentNo.length > 0 && name.length === 0) {
+      const byNumber = byStudentNo.get(studentNo);
+
+      if (byNumber && !matchedIds.has(byNumber.id)) return byNumber;
+    }
 
     return undefined;
   }
@@ -123,10 +175,12 @@ export function mergeImportedStudents(
   let deactivated = 0;
 
   for (const student of existing) {
-    if (!student.isActive || matchedIds.has(student.id)) continue;
+    if (matchedIds.has(student.id)) continue;
 
+    // 已转出的学生继续留在名单里（isActive=false），回流时才能接上原来的累计分
     students.push({ ...student, isActive: false });
-    deactivated++;
+
+    if (student.isActive) deactivated++;
   }
 
   return { students, added, updated, deactivated };

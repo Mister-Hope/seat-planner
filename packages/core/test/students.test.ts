@@ -116,3 +116,71 @@ describe("导入名单合并", () => {
     expect(result.students[0]?.cumulativeScore).toBe(9);
   });
 });
+
+describe("导入匹配的边界情况", () => {
+  it("转出的老生留在名单里，回流后接上累计分", () => {
+    const existing = [
+      makeStudent("s1", "张三", 5, { studentNo: "001" }),
+      makeStudent("s2", "李四", -2, { studentNo: "002", isActive: false }),
+    ];
+    let counter = 0;
+    const transferOut = mergeImportedStudents(
+      existing,
+      [{ name: "张三", studentNo: "001", gender: "", note: "", cumulativeScore: 0 }],
+      { strategy: "merge", idFactory: () => `new-${++counter}` },
+    );
+
+    // 已转出的李四仍在名单里（isActive=false），不会被删档
+    expect(transferOut.students.map((student) => student.id)).toEqual(["s1", "s2"]);
+    expect(transferOut.students.find((student) => student.id === "s2")?.isActive).toBe(false);
+    expect(transferOut.deactivated).toBe(0);
+
+    const transferBack = mergeImportedStudents(
+      transferOut.students,
+      [
+        { name: "张三", studentNo: "001", gender: "", note: "", cumulativeScore: 0 },
+        { name: "李四", studentNo: "002", gender: "", note: "", cumulativeScore: 0 },
+      ],
+      { strategy: "merge", idFactory: () => `new-${++counter}` },
+    );
+
+    expect(transferBack.added).toBe(0);
+    expect(transferBack.students.find((student) => student.id === "s2")).toMatchObject({
+      isActive: true,
+      cumulativeScore: -2,
+    });
+  });
+
+  it("同名但学号不同视为新转入，不吞掉新生", () => {
+    let counter = 0;
+    const result = mergeImportedStudents(
+      [makeStudent("s1", "张三", 5, { studentNo: "001" })],
+      [{ name: "张三", studentNo: "002", gender: "", note: "", cumulativeScore: 0 }],
+      { strategy: "merge", idFactory: () => `new-${++counter}` },
+    );
+
+    expect(result.added).toBe(1);
+    expect(result.students).toHaveLength(2);
+    // 老生「张三/001」这次没来，标记转出；新生「张三/002」独立建档
+    expect(result.students.filter((student) => student.isActive)).toHaveLength(1);
+    expect(result.students.find((student) => student.studentNo === "001")?.isActive).toBe(false);
+  });
+
+  it("重名且都没学号时按出现顺序匹配，保留老生累计分", () => {
+    let counter = 0;
+    const existing = [makeStudent("s1", "张伟", 5), makeStudent("s2", "张伟", -2)];
+    const result = mergeImportedStudents(
+      existing,
+      [
+        { name: "张伟", studentNo: "", gender: "", note: "", cumulativeScore: 0 },
+        { name: "张伟", studentNo: "", gender: "", note: "", cumulativeScore: 0 },
+      ],
+      { strategy: "merge", idFactory: () => `new-${++counter}` },
+    );
+
+    expect(result.added).toBe(0);
+    expect(
+      result.students.map((student) => student.cumulativeScore).toSorted((a, b) => a - b),
+    ).toEqual([-2, 5]);
+  });
+});
