@@ -1,0 +1,11 @@
+# 本地联调用的示例密钥（演示钥，对应 @seat/core 内置的公钥，切勿用于生产）
+#
+# 1. 复制成 .dev.vars（已在 .gitignore 里忽略）
+# 2. pnpm --filter @seat/timestamp-signer dev
+# 3. 在应用「排座与凭证」页把 Worker 地址填成 http://127.0.0.1:8787/sign
+#
+# 生产部署时换成自己的密钥对：
+#   node -e "const {etc,keygenAsync,getPublicKeyAsync}=require('@noble/ed25519');(async()=>{const k=await keygenAsync();console.log('private',etc.bytesToHex(k.secretKey));console.log('public',etc.bytesToHex(await getPublicKeyAsync(k.secretKey)))})()"
+# 并把公钥替换进 packages/core/src/crypto/keys.ts。
+TIMESTAMP_KEY_ID=seat-planner-demo-2026
+TIMESTAMP_PRIVATE_KEY=5f2e1a493f104b1d64494b1efe5c9d5f86f476ba55b4d3f7f8c4f253203e7178

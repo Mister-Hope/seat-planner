@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "seat-timestamp-signer",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-03-01",
+  "observability": {
+    "enabled": true,
+  },
+  // 私钥不写在这里：部署用 `wrangler secret put TIMESTAMP_PRIVATE_KEY`，
+  // 本地联调用 `wrangler dev --env-file .dev.vars`（见 .dev.vars.example）。
+  "vars": {
+    "TIMESTAMP_KEY_ID": "seat-planner-demo-2026",
+  },
+}
