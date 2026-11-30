@@ -1,4 +1,4 @@
-import type { ClassConfig, ClassState, SeatingCredential, SeatingPlan } from "@seat/core";
+import type { ClassState, SeatingCredential, SeatingPlan } from "@seat/core";
 
 /** 一次已确认排座的完整快照：历史回看、撤销、重导出都靠它 */
 export interface SessionRecord {
@@ -8,8 +8,8 @@ export interface SessionRecord {
   createdAt: string;
   plan: SeatingPlan;
   credential: SeatingCredential;
-  /** 当轮开始时的班级配置，撤销时用于恢复阈值与轮次 */
-  config: ClassConfig;
+  /** 本轮结算后的完整班级状态（配置、棋盘、名单、限制）。 历史重导出必须用它，不能用「当前」棋盘去渲染旧轮次—— 老师确认后改过座位分/尺寸时，旧轮次的 xlsx 会与凭证对不上。 */
+  snapshot: ClassState | null;
 }
 
 /** 班级切换器只需要摘要；完整状态按需 loadClass */
@@ -28,6 +28,8 @@ export interface StorageAdapter {
   listSessions: (classId: string) => Promise<SessionRecord[]>;
   saveSession: (session: SessionRecord) => Promise<void>;
   deleteSession: (id: string) => Promise<void>;
+  /** 用数据包原子替换一个班级：整班数据 + 清空后的历史 + 可选的上一轮归档。 导入失败必须保持原数据不变（Dexie/SQLite 事务）。 */
+  replaceClass: (state: ClassState, session: SessionRecord | null) => Promise<void>;
 }
 
 /** Electron preload 暴露的桥接对象 */
@@ -39,6 +41,8 @@ export interface SeatDesktopBridge {
   listSessions: (classId: string) => Promise<SessionRecord[]>;
   saveSession: (session: SessionRecord) => Promise<void>;
   deleteSession: (id: string) => Promise<void>;
+  /** 用数据包原子替换一个班级：整班数据 + 清空后的历史 + 可选的上一轮归档。 导入失败必须保持原数据不变（Dexie/SQLite 事务）。 */
+  replaceClass: (state: ClassState, session: SessionRecord | null) => Promise<void>;
 }
 
 declare global {

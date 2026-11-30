@@ -1,9 +1,19 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { toast } from "vue-sonner";
 
+import type { ClassSummary } from "@/adapters";
 import RosterTable from "@/components/business/RosterTable.vue";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -38,13 +48,18 @@ import {
 } from "@seat/core";
 
 const store = useSeatStore();
-const { classState, roster, activeStudents, constraintByStudent, availableSeatCount } =
-  storeToRefs(store);
+const {
+  classState,
+  roster,
+  activeStudents,
+  constraintByStudent,
+  availableSeatCount,
+  packageImportRequest,
+} = storeToRefs(store);
 
 const fileInput = ref<HTMLInputElement | null>(null);
 const packageInput = ref<HTMLInputElement | null>(null);
 const importOpen = ref(false);
-const packageOpen = ref(false);
 const parsed = ref<ParsedStudentWorkbook | null>(null);
 const mapping = ref<FieldMapping>({
   name: null,
@@ -56,7 +71,9 @@ const mapping = ref<FieldMapping>({
 const strategy = ref<"merge" | "replace">("merge");
 const matchKey = ref<"studentNo" | "name">("studentNo");
 const importedPackage = ref<SeatPackage | null>(null);
-const packageMode = ref<"overwrite" | "copy">("copy");
+const packageConflict = ref<ClassSummary | null>(null);
+const packageHistory = ref(0);
+const packageOpen = ref(false);
 const dragging = ref(false);
 const busy = ref(false);
 
@@ -152,32 +169,56 @@ async function openPackagePicker(): Promise<void> {
   packageInput.value?.click();
 }
 
+// 顶部导航的「导入数据包」入口会把用户送到第一步并触发同一个文件选择器
+watch(packageImportRequest, () => {
+  packageInput.value?.click();
+});
+
 async function handlePackageFile(files: FileList | null): Promise<void> {
   const file = files?.[0];
 
   if (!file) return;
 
   try {
-    importedPackage.value = parseSeatPackage(await readFileAsText(file));
-    packageMode.value = "copy";
+    const seatPackage = parseSeatPackage(await readFileAsText(file));
+    const conflict = store.findPackageConflict(seatPackage);
+
+    importedPackage.value = seatPackage;
+
+    // 本地没有对应班级时直接作为新班级导入；有冲突才需要用户明确选择
+    if (!conflict) {
+      await runPackageImport(seatPackage, "copy");
+      return;
+    }
+
+    packageConflict.value = conflict;
+    packageHistory.value = await store.countSessions(conflict.id);
     packageOpen.value = true;
   } catch (cause) {
     toast.error(cause instanceof Error ? cause.message : "数据包格式不正确");
+  } finally {
+    if (packageInput.value) packageInput.value.value = "";
   }
 }
 
-async function confirmPackage(): Promise<void> {
-  if (!importedPackage.value) return;
-
+async function runPackageImport(
+  seatPackage: SeatPackage,
+  mode: "overwrite" | "copy",
+): Promise<void> {
   busy.value = true;
 
   try {
-    await store.importPackage(importedPackage.value, packageMode.value);
-    toast.success(packageMode.value === "copy" ? "已导入为新班级" : "已覆盖当前班级数据");
+    await store.importPackage(
+      seatPackage,
+      mode,
+      mode === "overwrite" ? (packageConflict.value?.id ?? undefined) : undefined,
+    );
+    toast.success(mode === "copy" ? "已导入为新班级" : "已覆盖该班级数据");
     packageOpen.value = false;
     importedPackage.value = null;
+    packageConflict.value = null;
   } catch (cause) {
-    toast.error(cause instanceof Error ? cause.message : "导入数据包失败");
+    toast.error(cause instanceof Error ? cause.message : "导入数据包失败", { duration: 8000 });
   } finally {
     busy.value = false;
   }
@@ -412,42 +453,40 @@ function setMapping(field: ImportField, value: string): void {
       </DialogContent>
     </Dialog>
 
-    <Dialog v-model:open="packageOpen">
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>导入 .seatpkg 数据包</DialogTitle>
-          <DialogDescription>
-            {{ importedPackage?.class.config.name }} · 第
+    <AlertDialog v-model:open="packageOpen">
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>导入 .seatpkg 数据包</AlertDialogTitle>
+          <AlertDialogDescription>
+            数据包：{{ importedPackage?.class.config.name }} · 第
             {{ importedPackage?.class.config.currentRound ?? 0 }} 轮 · 学生
             {{ importedPackage?.class.students.length ?? 0 }} 人
-          </DialogDescription>
-        </DialogHeader>
-        <div class="grid gap-2">
-          <Label class="text-xs">导入方式</Label>
-          <label class="flex items-start gap-2 rounded-md border p-3 text-sm">
-            <input v-model="packageMode" type="radio" value="copy" class="mt-1" />
-            <span>
-              <span class="font-medium">作为新班级导入</span>
-              <span class="block text-xs text-muted-foreground">
-                生成新 ID，名称加「(副本)」，不影响现有班级。
-              </span>
-            </span>
-          </label>
-          <label class="flex items-start gap-2 rounded-md border p-3 text-sm">
-            <input v-model="packageMode" type="radio" value="overwrite" class="mt-1" />
-            <span>
-              <span class="font-medium text-destructive">覆盖同名班级</span>
-              <span class="block text-xs text-muted-foreground">
-                用数据包内容替换该班级的名单、棋盘、阈值与历史，操作不可撤销。
-              </span>
-            </span>
-          </label>
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <div class="grid gap-2 text-sm">
+          <p class="rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-900">
+            本地已有班级「{{ packageConflict?.name }}」，共 {{ packageHistory }} 轮历史。
+            覆盖会替换它的名单、棋盘、阈值与历史；作为新班级导入不影响现有数据。
+          </p>
         </div>
-        <DialogFooter>
-          <Button variant="outline" @click="packageOpen = false">取消</Button>
-          <Button :disabled="busy" @click="confirmPackage">开始导入</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        <AlertDialogFooter class="gap-2 sm:gap-0">
+          <AlertDialogCancel :disabled="busy">取消</AlertDialogCancel>
+          <Button
+            variant="outline"
+            :disabled="busy"
+            @click="importedPackage && runPackageImport(importedPackage, 'copy')"
+          >
+            作为新班级导入
+          </Button>
+          <Button
+            class="bg-destructive text-white hover:bg-destructive/90"
+            :disabled="busy"
+            @click="importedPackage && runPackageImport(importedPackage, 'overwrite')"
+          >
+            覆盖「{{ packageConflict?.name }}」
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   </div>
 </template>

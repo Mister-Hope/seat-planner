@@ -24,6 +24,7 @@ import {
   generateSeatingPlan,
   issueCredential,
   mergeImportedStudents,
+  verifySeatPackage,
   paintRect,
   resizeBoard,
   scoreDistribution,
@@ -49,7 +50,12 @@ export const useSeatStore = defineStore("seat", () => {
   const preview = ref<SeatingPlan | null>(null);
   const credential = ref<SeatingCredential | null>(null);
   const busy = ref(false);
+  /** 确认/撤销这类「读-改-写」操作进行中：期间禁止切班与改数据，避免写串班级 */
+  const mutating = ref(false);
   const ready = ref(false);
+  const initError = ref<string | null>(null);
+  /** 顶部「导入数据包」按钮 → 第一步的文件选择器（避免把解析逻辑复制两份） */
+  const packageImportRequest = ref(0);
   const workerEndpoint = ref(
     typeof localStorage === "undefined" ? "" : (localStorage.getItem(WORKER_ENDPOINT_KEY) ?? ""),
   );
@@ -103,6 +109,8 @@ export const useSeatStore = defineStore("seat", () => {
   }
 
   async function selectClass(id: string): Promise<void> {
+    assertNotMutating();
+
     const state = await adapter.loadClass(id);
 
     classState.value = state;
@@ -113,6 +121,8 @@ export const useSeatStore = defineStore("seat", () => {
   }
 
   async function createClass(name: string): Promise<void> {
+    assertNotMutating();
+
     const state = createDefaultClassState({ name: name.trim() || undefined });
 
     await adapter.saveClass(state);
@@ -121,6 +131,8 @@ export const useSeatStore = defineStore("seat", () => {
   }
 
   async function renameClass(name: string): Promise<void> {
+    assertNotMutating();
+
     const state = classState.value;
     const nextName = name.trim();
 
@@ -144,16 +156,27 @@ export const useSeatStore = defineStore("seat", () => {
   async function initialize(): Promise<void> {
     if (ready.value) return;
 
-    await createDefaultIfNeeded();
+    try {
+      await createDefaultIfNeeded();
 
-    const [first] = classes.value;
+      const [first] = classes.value;
 
-    if (first) await selectClass(first.id);
+      if (first) await selectClass(first.id);
 
-    ready.value = true;
+      ready.value = true;
+      initError.value = null;
+    } catch (cause) {
+      initError.value = cause instanceof Error ? cause.message : String(cause);
+    }
+  }
+
+  function requestPackageImport(): void {
+    packageImportRequest.value += 1;
   }
 
   async function deleteClass(id: string): Promise<void> {
+    assertNotMutating();
+
     await adapter.deleteClass(id);
     await refreshClasses();
 
@@ -170,6 +193,10 @@ export const useSeatStore = defineStore("seat", () => {
     await createDefaultIfNeeded();
 
     if (classState.value == null && classes.value[0]) await selectClass(classes.value[0].id);
+  }
+
+  function assertNotMutating(): void {
+    if (mutating.value) throw new Error("正在保存排座结果，请稍候再切换班级");
   }
 
   /** 统一的落盘入口：所有会改变班级数据的操作都走这里。 顺带丢弃旧排座预览——改了名单/棋盘/规则之后，上一份预览已经不是当前配置的结果， 必须重新「开始排座」，否则会拿过期结果去「确认采纳」。 */
@@ -258,6 +285,13 @@ export const useSeatStore = defineStore("seat", () => {
 
     if (!state) return;
 
+    if (!Number.isInteger(upper) || !Number.isInteger(lower))
+      throw new TypeError("容忍度必须是整数");
+
+    if (upper < 1) throw new Error("正向上限至少为 +1");
+    if (lower > -1) throw new Error("负向下限至多为 -1");
+    if (lower >= upper) throw new Error("负向下限必须小于正向上限");
+
     state.config.luckUpperLimit = upper;
     state.config.luckLowerLimit = lower;
     await persist();
@@ -326,35 +360,59 @@ export const useSeatStore = defineStore("seat", () => {
 
     if (!state || !plan) throw new Error("请先生成排座预览");
 
-    const payload = buildCanonicalPayload({ plan, config: state.config, board: state.board });
-    const issued = await issueCredential(payload, {
-      endpoint: workerEndpoint.value.trim() || undefined,
-    });
+    assertNotMutating();
+    mutating.value = true;
+    busy.value = true;
 
-    const session: SessionRecord = {
-      id: globalThis.crypto.randomUUID(),
-      classId: state.config.id,
-      round: plan.round,
-      createdAt: plan.generatedAt,
-      plan,
-      credential: issued,
-      config: { ...state.config },
-    };
+    const classId = state.config.id;
+    const now = new Date().toISOString();
 
-    await adapter.saveSession(session);
+    try {
+      const payload = buildCanonicalPayload({ plan, config: state.config, board: state.board });
+      const issued = await issueCredential(payload, {
+        endpoint: workerEndpoint.value.trim() || undefined,
+      });
 
-    state.students = applyRoundToStudents(state.students, plan.assignments, state.constraints, {
-      constrainedStudentsSkipAccumulation: state.config.constrainedStudentsSkipAccumulation,
-    });
-    // currentRound 表示「已完成的轮数」，下一轮预览时用 currentRound + 1
-    state.config.currentRound = plan.round;
-    await persist();
+      // 快照 = 本轮结算后的完整班级状态：历史重导出、撤销都要靠它，不能依赖「当前」棋盘
+      const snapshot: ClassState = {
+        config: { ...state.config, currentRound: plan.round, updatedAt: now },
+        board: structuredClone(state.board),
+        students: structuredClone(
+          applyRoundToStudents(state.students, plan.assignments, state.constraints, {
+            constrainedStudentsSkipAccumulation: state.config.constrainedStudentsSkipAccumulation,
+          }),
+        ),
+        constraints: structuredClone(state.constraints),
+      };
 
-    sessions.value = await adapter.listSessions(state.config.id);
-    credential.value = issued;
-    preview.value = null;
+      const session: SessionRecord = {
+        id: globalThis.crypto.randomUUID(),
+        classId,
+        round: plan.round,
+        createdAt: plan.generatedAt,
+        plan,
+        credential: issued,
+        snapshot,
+      };
 
-    return issued;
+      // 先落历史，再把班级结算状态写回；两步都写的是捕获到的 classId，不读「当前」班级
+      await adapter.saveSession(session);
+      await adapter.saveClass(snapshot);
+      await refreshClasses();
+
+      if (classState.value?.config.id !== classId)
+        throw new Error("班级已切换，本轮结果已保存到原班级，请重新进入该班级查看");
+
+      classState.value = snapshot;
+      sessions.value = await adapter.listSessions(classId);
+      credential.value = issued;
+      preview.value = null;
+
+      return issued;
+    } finally {
+      busy.value = false;
+      mutating.value = false;
+    }
   }
 
   /** 撤销最近一轮：用凭证同源的 assignments.cumulativeBefore 回滚累计分 */
@@ -364,27 +422,55 @@ export const useSeatStore = defineStore("seat", () => {
 
     if (!state || !latest) return;
 
-    const before = new Map(
-      latest.plan.assignments.map((assignment) => [
-        assignment.studentId,
-        assignment.cumulativeBefore,
-      ]),
-    );
+    assertNotMutating();
+    mutating.value = true;
+    busy.value = true;
 
-    state.students = state.students.map((student) => {
-      const value = before.get(student.id);
+    const classId = state.config.id;
 
-      return value === undefined ? student : { ...student, cumulativeScore: value };
-    });
-    state.config.currentRound = latest.round - 1;
-    credential.value = null;
-    await adapter.deleteSession(latest.id);
-    await persist();
-    sessions.value = await adapter.listSessions(state.config.id);
+    try {
+      const before = new Map(
+        latest.plan.assignments.map((assignment) => [
+          assignment.studentId,
+          assignment.cumulativeBefore,
+        ]),
+      );
+
+      const next: ClassState = {
+        config: {
+          ...state.config,
+          // currentRound 表示「已完成的轮数」，撤销一轮就减回去
+          currentRound: Math.max(0, latest.round - 1),
+          updatedAt: new Date().toISOString(),
+        },
+        board: structuredClone(state.board),
+        students: state.students.map((student) => {
+          const value = before.get(student.id);
+
+          return value === undefined ? student : { ...student, cumulativeScore: value };
+        }),
+        constraints: structuredClone(state.constraints),
+      };
+
+      await adapter.deleteSession(latest.id);
+      await adapter.saveClass(next);
+      await refreshClasses();
+
+      if (classState.value?.config.id === classId) {
+        classState.value = next;
+        sessions.value = await adapter.listSessions(classId);
+        credential.value = null;
+        preview.value = null;
+      }
+    } finally {
+      busy.value = false;
+      mutating.value = false;
+    }
   }
 
+  /** 数据包里的班级快照：优先用最新一轮的快照，保证导出的棋盘/名单与凭证一致 */
   function exportPackage(): string {
-    const state = classState.value;
+    const state = latestSession.value?.snapshot ?? classState.value;
 
     if (!state) throw new Error("请先选择班级");
 
@@ -393,24 +479,59 @@ export const useSeatStore = defineStore("seat", () => {
     return JSON.stringify(seatPackage);
   }
 
+  /** 本地是否已有同一个数据包对应的班级（先按 id，再按名称） */
+  function findPackageConflict(seatPackage: SeatPackage): ClassSummary | null {
+    const target = seatPackage.class.config;
+
+    return (
+      classes.value.find((item) => item.id === target.id) ??
+      classes.value.find((item) => item.name === target.name) ??
+      null
+    );
+  }
+
+  async function countSessions(classId: string): Promise<number> {
+    return (await adapter.listSessions(classId)).length;
+  }
+
   async function importPackage(
     seatPackage: SeatPackage,
     mode: "overwrite" | "copy",
+    targetClassId?: string,
   ): Promise<void> {
+    assertNotMutating();
+
+    // 先校验再动用本地数据：坏包不能留下半个班级
+    let verification;
+
+    try {
+      verification = await verifySeatPackage(seatPackage);
+    } catch (error) {
+      throw new Error(`数据包结构损坏：${error instanceof Error ? error.message : String(error)}`, {
+        cause: error,
+      });
+    }
+
+    if (!verification.ok) {
+      const failed = verification.checks
+        .filter((check) => !check.passed)
+        .map((check) => check.label)
+        .join("；");
+
+      throw new Error(`数据包校验未通过：${failed}`);
+    }
+
     const source = structuredClone(seatPackage.class);
-    const currentId = classState.value?.config.id;
     const now = new Date().toISOString();
+    const currentId = classState.value?.config.id;
 
-    // 「覆盖」= 把当前班级的数据整体换成数据包里的（保留当前班级 id），
-    // 不是按数据包里的 id 再建一个同名班级——那样会悄悄多出一个班级。
-    if (mode === "overwrite" && currentId) {
-      source.config.id = currentId;
+    if (mode === "overwrite") {
+      const id = targetClassId ?? currentId;
 
-      // 名单已经换掉，旧轮次的历史与累计分对不上，先清空该班历史
-      const staleSessions = await adapter.listSessions(currentId);
+      if (!id) throw new Error("请先选择要覆盖的班级");
 
-      await Promise.all(staleSessions.map((session) => adapter.deleteSession(session.id)));
-    } else if (mode === "copy") {
+      source.config.id = id;
+    } else {
       source.config.id = globalThis.crypto.randomUUID();
       source.config.name = `${source.config.name} (副本)`;
       source.config.createdAt = now;
@@ -431,31 +552,29 @@ export const useSeatStore = defineStore("seat", () => {
       constraint.studentId = idMap.get(constraint.studentId) ?? constraint.studentId;
 
     source.config.updatedAt = now;
-    await adapter.saveClass(source);
 
     const { lastRound } = seatPackage;
+    const session: SessionRecord | null = lastRound
+      ? {
+          id: globalThis.crypto.randomUUID(),
+          classId: source.config.id,
+          round: lastRound.plan.round,
+          createdAt: lastRound.plan.generatedAt,
+          plan: {
+            ...lastRound.plan,
+            classId: source.config.id,
+            assignments: lastRound.plan.assignments.map((assignment) => ({
+              ...assignment,
+              studentId: idMap.get(assignment.studentId) ?? assignment.studentId,
+            })),
+          },
+          credential: lastRound.credential,
+          snapshot: structuredClone(source),
+        }
+      : null;
 
-    if (lastRound) {
-      const plan = {
-        ...lastRound.plan,
-        classId: source.config.id,
-        assignments: lastRound.plan.assignments.map((assignment) => ({
-          ...assignment,
-          studentId: idMap.get(assignment.studentId) ?? assignment.studentId,
-        })),
-      };
-
-      await adapter.saveSession({
-        id: globalThis.crypto.randomUUID(),
-        classId: source.config.id,
-        round: plan.round,
-        createdAt: plan.generatedAt,
-        plan,
-        credential: lastRound.credential,
-        config: { ...source.config },
-      });
-    }
-
+    // 单事务：覆盖班级 + 清空旧历史 + 写入本轮（桌面端 SQLite 里是同一个事务）
+    await adapter.replaceClass(source, session);
     await refreshClasses();
     await selectClass(source.config.id);
   }
@@ -474,6 +593,9 @@ export const useSeatStore = defineStore("seat", () => {
 
   return {
     classes,
+    mutating,
+    findPackageConflict,
+    countSessions,
     classState,
     sessions,
     step,
@@ -481,6 +603,9 @@ export const useSeatStore = defineStore("seat", () => {
     credential,
     busy,
     ready,
+    initError,
+    packageImportRequest,
+    requestPackageImport,
     workerEndpoint,
     activeStudents,
     availableSeatCount,

@@ -33,4 +33,8 @@ export class ElectronAdapter implements StorageAdapter {
   async deleteSession(id: string): Promise<void> {
     await this.bridge.deleteSession(id);
   }
+
+  async replaceClass(state: ClassState, session: SessionRecord | null): Promise<void> {
+    await this.bridge.replaceClass(state, session);
+  }
 }

@@ -23,10 +23,12 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { downloadText, sanitizeFileName } from "@/lib/download";
 import { formatDateTime } from "@/lib/format";
 import { exportSeatSheetXlsx } from "@/lib/print-export";
 import { useSeatStore } from "@/stores/seat";
-import { AlertTriangle, FileSpreadsheet, History, RotateCcw } from "@lucide/vue";
+import { AlertTriangle, FileSpreadsheet, History, PackageOpen, RotateCcw } from "@lucide/vue";
+import { createSeatPackage } from "@seat/core";
 
 import CredentialCard from "./CredentialCard.vue";
 
@@ -39,18 +41,30 @@ const { sessions, latestSession } = storeToRefs(store);
 const undoOpen = ref(false);
 const selected = ref<SessionRecord | null>(null);
 
-async function exportSession(session: SessionRecord): Promise<void> {
-  const state = store.classState;
+/** 历史导出必须用当轮快照：用户之后改了棋盘/规则，也不能污染旧轮次的座位表 */
+async function exportSession(session: SessionRecord, kind: "xlsx" | "package"): Promise<void> {
+  const { snapshot } = session;
 
-  if (!state) return;
+  if (!snapshot) {
+    toast.error("这一轮是旧版本数据，没有布局快照，无法重导出");
+    return;
+  }
 
   try {
-    await exportSeatSheetXlsx({
-      config: state.config,
-      board: state.board,
-      plan: session.plan,
-      credential: session.credential,
-    });
+    if (kind === "xlsx") {
+      await exportSeatSheetXlsx({
+        config: snapshot.config,
+        board: snapshot.board,
+        plan: session.plan,
+        credential: session.credential,
+      });
+      return;
+    }
+
+    const seatPackage = createSeatPackage(snapshot, session);
+    const name = sanitizeFileName(`${snapshot.config.name}-第${session.round}轮`);
+
+    downloadText(JSON.stringify(seatPackage), `${name}.seatpkg`);
   } catch (cause) {
     toast.error(cause instanceof Error ? cause.message : "导出失败");
   }
@@ -102,9 +116,13 @@ async function undo(): Promise<void> {
           </p>
           <div class="flex flex-wrap gap-2">
             <Button size="sm" variant="outline" @click="selected = session">查看详情</Button>
-            <Button size="sm" variant="outline" @click="exportSession(session)">
+            <Button size="sm" variant="outline" @click="exportSession(session, 'xlsx')">
               <FileSpreadsheet />
-              重导出
+              座位表
+            </Button>
+            <Button size="sm" variant="outline" @click="exportSession(session, 'package')">
+              <PackageOpen />
+              数据包
             </Button>
           </div>
 

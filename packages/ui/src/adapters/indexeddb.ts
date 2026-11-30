@@ -59,4 +59,18 @@ export class IndexedDbAdapter implements StorageAdapter {
   async deleteSession(id: string): Promise<void> {
     await this.db.sessions.delete(id);
   }
+
+  async replaceClass(state: ClassState, session: SessionRecord | null): Promise<void> {
+    await this.db.transaction("rw", this.db.classes, this.db.sessions, async () => {
+      await this.db.sessions.where("classId").equals(state.config.id).delete();
+      await this.db.classes.put({
+        ...state,
+        id: state.config.id,
+        name: state.config.name,
+        updatedAt: state.config.updatedAt,
+      });
+
+      if (session) await this.db.sessions.put(session);
+    });
+  }
 }

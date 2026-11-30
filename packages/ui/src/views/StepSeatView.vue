@@ -21,7 +21,7 @@ import {
   RotateCcw,
   Sparkles,
 } from "@lucide/vue";
-import type { SeatingPlan } from "@seat/core";
+import type { ClassState, SeatingPlan } from "@seat/core";
 
 const store = useSeatStore();
 const {
@@ -38,6 +38,10 @@ const busy = ref(false);
 const endpointDraft = ref(workerEndpoint.value);
 
 const plan = computed<SeatingPlan | null>(() => preview.value ?? latestSession.value?.plan ?? null);
+/** 结果页展示的棋盘/规则：预览时用当前状态；确认后必须用当轮快照， 否则用户改了棋盘再看历史，会看到与凭证不一致的画面。 */
+const viewState = computed<ClassState | null>(() =>
+  preview.value ? classState.value : (latestSession.value?.snapshot ?? classState.value),
+);
 const activeCredential = computed(
   () => credential.value ?? latestSession.value?.credential ?? null,
 );
@@ -47,7 +51,7 @@ const assignmentMap = computed(() => {
     string,
     { name: string; studentNo: string; seatScore: number; badge?: string }
   >();
-  const constrained = new Set((classState.value?.constraints ?? []).map((item) => item.studentId));
+  const constrained = new Set((viewState.value?.constraints ?? []).map((item) => item.studentId));
   const degraded = new Set((plan.value?.warnings ?? []).map((item) => item.studentId));
 
   for (const item of plan.value?.assignments ?? []) {
@@ -96,12 +100,12 @@ async function confirm(): Promise<void> {
 }
 
 async function exportXlsx(): Promise<void> {
-  if (!classState.value || !plan.value) return;
+  if (!viewState.value || !plan.value) return;
 
   try {
     await exportSeatSheetXlsx({
-      config: classState.value.config,
-      board: classState.value.board,
+      config: viewState.value.config,
+      board: viewState.value.board,
       plan: plan.value,
       credential: activeCredential.value,
     });
@@ -159,7 +163,7 @@ function saveEndpoint(): void {
         </div>
       </CardHeader>
       <CardContent class="grid gap-4">
-        <BoardGrid v-if="plan" :board="classState.board" :assignments="assignmentMap" />
+        <BoardGrid v-if="plan && viewState" :board="viewState.board" :assignments="assignmentMap" />
         <div
           v-else
           class="grid place-items-center gap-2 rounded-lg border border-dashed p-16 text-center"
