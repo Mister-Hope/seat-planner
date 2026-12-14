@@ -115,7 +115,7 @@ function queryOne(db, sql, parameters = []) {
 /**
  * 打开（或新建）一个班级数据库。
  *
- * @param {{ filePath?: string | null }} [options] 传 null 用纯内存库（测试用）
+ * @param {{ filePath?: string | null }} [options] - 传 null 用纯内存库（测试用）
  */
 export async function openClassDatabase(options = {}) {
   const filePath = options.filePath ?? null;

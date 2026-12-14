@@ -82,6 +82,7 @@ describe("凭证卡片复制兜底", () => {
     expect(textarea!.getAttribute("readonly")).not.toBeNull();
     expect(textarea!.parentElement).toBe(dialog);
     expect(document.activeElement).toBe(textarea);
+
     wrapper.unmount();
   });
 
@@ -102,6 +103,7 @@ describe("凭证卡片复制兜底", () => {
     await flushPromises();
 
     expect(document.querySelectorAll("textarea")).toHaveLength(1);
+
     wrapper.unmount();
   });
 
@@ -120,7 +122,9 @@ describe("凭证卡片复制兜底", () => {
     await flushPromises();
 
     expect(document.querySelectorAll("textarea")).toHaveLength(1);
+
     wrapper.unmount();
+
     expect(document.querySelectorAll("textarea")).toHaveLength(0);
   });
 
@@ -148,6 +152,7 @@ describe("凭证卡片复制兜底", () => {
 
     expect(document.querySelector("textarea")).toBeNull();
     expect(document.activeElement).toBe(button!.element);
+
     wrapper.unmount();
   });
 
@@ -174,6 +179,7 @@ describe("凭证卡片复制兜底", () => {
 
     expect(document.querySelector("textarea")).toBeNull();
     expect(document.activeElement).toBe(other);
+
     wrapper.unmount();
   });
 
@@ -208,6 +214,7 @@ describe("凭证卡片复制兜底", () => {
     await vi.advanceTimersByTimeAsync(60_000);
 
     expect(document.activeElement).toBe(document.querySelector("#later"));
+
     wrapper.unmount();
   });
 
@@ -227,6 +234,7 @@ describe("凭证卡片复制兜底", () => {
     );
 
     expect(document.querySelector("textarea")).toBeNull();
+
     wrapper.unmount();
   });
 });

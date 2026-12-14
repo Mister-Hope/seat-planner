@@ -107,6 +107,7 @@ async function pickFixedSeat(seatId: string): Promise<void> {
   const select = document.querySelector<HTMLSelectElement>("select");
 
   expect(select).not.toBeNull();
+
   select!.value = seatId;
   select!.dispatchEvent(new Event("change"));
   await nextTick();
@@ -116,6 +117,7 @@ async function setNumberInput(index: number, value: string): Promise<void> {
   const inputs = [...document.querySelectorAll<HTMLInputElement>('input[type="number"]')];
 
   expect(inputs[index]).toBeDefined();
+
   inputs[index]!.value = value;
   inputs[index]!.dispatchEvent(new Event("input"));
   await nextTick();
@@ -126,6 +128,7 @@ async function pickScoreRange(scoreMin: string): Promise<void> {
   const selects = [...document.querySelectorAll<HTMLSelectElement>("select")];
 
   expect(selects[1]).toBeDefined();
+
   selects[1]!.value = scoreMin;
   selects[1]!.dispatchEvent(new Event("change"));
   await nextTick();
@@ -138,6 +141,7 @@ async function chooseStudent(name: string): Promise<void> {
   );
 
   expect(trigger).toBeDefined();
+
   trigger!.click();
   await nextTick();
   await flushPromises();
@@ -147,6 +151,7 @@ async function chooseStudent(name: string): Promise<void> {
   );
 
   expect(option).toBeDefined();
+
   option!.click();
   await nextTick();
 }
@@ -184,6 +189,7 @@ describe("个性化限制对话框", () => {
     const reasonInput = document.querySelector<HTMLInputElement>("input[placeholder^='例如']");
 
     expect(reasonInput).not.toBeNull();
+
     reasonInput!.value = "视力矫正";
     reasonInput!.dispatchEvent(new Event("input"));
     await nextTick();
@@ -193,6 +199,7 @@ describe("个性化限制对话框", () => {
     );
 
     expect(saveButton).toBeDefined();
+
     saveButton!.click();
     await vi.waitFor(() => expect(store.classState?.constraints.length).toBe(1));
 
@@ -200,6 +207,7 @@ describe("个性化限制对话框", () => {
       studentId: student!.id,
       reason: "视力矫正",
     });
+
     wrapper.unmount();
   });
 
@@ -249,6 +257,7 @@ describe("个性化限制对话框", () => {
       colMin: 1,
       colMax: 3,
     });
+
     wrapper.unmount();
   });
 
@@ -292,6 +301,7 @@ describe("个性化限制对话框", () => {
 
     expect(document.body.textContent).toContain("这个座位已被「张三」锁定为固定座位");
     expect(store.classState?.constraints).toHaveLength(1);
+
     wrapper.unmount();
   });
 
@@ -316,6 +326,7 @@ describe("个性化限制对话框", () => {
     );
 
     expect(trigger).toBeDefined();
+
     trigger!.click();
     await flushPromises();
     await nextTick();
@@ -323,6 +334,7 @@ describe("个性化限制对话框", () => {
     const search = document.querySelector<HTMLInputElement>('input[role="combobox"]');
 
     expect(search).not.toBeNull();
+
     search!.value = "王";
     search!.dispatchEvent(new Event("input"));
     await nextTick();
@@ -335,12 +347,14 @@ describe("个性化限制对话框", () => {
 
     search!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
     await nextTick();
+
     expect(options[1]?.getAttribute("aria-selected")).toBe("true");
 
     search!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     await nextTick();
 
     expect(document.body.textContent).toContain("王二（2002）");
+
     wrapper.unmount();
   });
 
@@ -361,6 +375,7 @@ describe("个性化限制对话框", () => {
 
     expect(document.body.textContent).toContain("固定座位与行/列/分值区间冲突");
     expect(store.classState?.constraints).toHaveLength(0);
+
     wrapper.unmount();
   });
 
@@ -382,6 +397,7 @@ describe("个性化限制对话框", () => {
 
     expect(document.body.textContent).toContain("固定座位与行/列/分值区间冲突");
     expect(store.classState?.constraints).toHaveLength(0);
+
     wrapper.unmount();
   });
 
@@ -404,6 +420,7 @@ describe("个性化限制对话框", () => {
 
     expect(document.body.textContent).toContain("固定座位与行/列/分值区间冲突");
     expect(store.classState?.constraints).toHaveLength(0);
+
     wrapper.unmount();
   });
 
@@ -431,6 +448,7 @@ describe("个性化限制对话框", () => {
 
     expect(document.body.textContent).toContain("固定座位已不可用");
     expect(store.classState?.constraints).toHaveLength(0);
+
     wrapper.unmount();
   });
 });

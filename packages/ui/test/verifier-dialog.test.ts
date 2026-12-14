@@ -107,6 +107,7 @@ function setTextarea(value: string): void {
   const textarea = document.querySelector<HTMLTextAreaElement>("textarea");
 
   expect(textarea).not.toBeNull();
+
   textarea!.value = value;
   textarea!.dispatchEvent(new Event("input"));
 }
@@ -142,6 +143,7 @@ describe("凭证真伪校验对话框", () => {
 
     expect(document.body.textContent).toContain("项检查");
     expect(toast.error).not.toHaveBeenCalled();
+
     unmountAll(wrapper);
   });
 
@@ -166,6 +168,7 @@ describe("凭证真伪校验对话框", () => {
 
     // 数据包路径会还原棋盘并展示学生
     expect(document.body.textContent).toContain("张三");
+
     unmountAll(wrapper);
   });
 
@@ -176,7 +179,9 @@ describe("凭证真伪校验对话框", () => {
     await clickVerify();
 
     await vi.waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.any(String)));
+
     expect(document.body.textContent).not.toContain("校验通过");
+
     unmountAll(wrapper);
   });
 });

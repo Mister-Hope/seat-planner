@@ -30,12 +30,14 @@ function signRequest(body: unknown): Request {
 describe("timestamp-signer", () => {
   it("derives the public key matching the bundled key", async () => {
     const publicKey = etc.bytesToHex(await getPublicKeyAsync(etc.hexToBytes(DEMO_SECRET_KEY_HEX)));
+
     expect(publicKey).toBe(TIMESTAMP_PUBLIC_KEY_HEX);
   });
 
   it("signs the hash with authoritative UTC time", async () => {
     const proofHash = "a".repeat(64);
     const response = await worker.fetch(signRequest({ proofHash }), ENV);
+
     expect(response.status).toBe(200);
 
     const body = (await response.json()) as {
@@ -56,6 +58,7 @@ describe("timestamp-signer", () => {
       textEncoder.encode(`${proofHash}|${body.authorityTimeIso}`),
       etc.hexToBytes(TIMESTAMP_PUBLIC_KEY_HEX),
     );
+
     expect(verified).toBe(true);
   });
 
@@ -71,6 +74,7 @@ describe("timestamp-signer", () => {
       textEncoder.encode(`${"c".repeat(64)}|${body.authorityTimeIso}`),
       etc.hexToBytes(TIMESTAMP_PUBLIC_KEY_HEX),
     );
+
     expect(tamperedHash).toBe(false);
 
     const oneSecondLater = new Date(Date.parse(body.authorityTimeIso) + 1000).toISOString();
@@ -79,6 +83,7 @@ describe("timestamp-signer", () => {
       textEncoder.encode(`${proofHash}|${oneSecondLater}`),
       etc.hexToBytes(TIMESTAMP_PUBLIC_KEY_HEX),
     );
+
     expect(tamperedTime).toBe(false);
   });
 
@@ -91,11 +96,13 @@ describe("timestamp-signer", () => {
     };
 
     expect(body.proofHash).toBe(proofHash.toLowerCase());
+
     const verified = await verifyAsync(
       etc.hexToBytes(body.signature),
       textEncoder.encode(`${body.proofHash}|${body.authorityTimeIso}`),
       etc.hexToBytes(TIMESTAMP_PUBLIC_KEY_HEX),
     );
+
     expect(verified).toBe(true);
   });
 
@@ -110,6 +117,7 @@ describe("timestamp-signer", () => {
     const statuses = await Promise.all(
       cases.map(async (body) => (await worker.fetch(signRequest(body), ENV)).status),
     );
+
     expect(statuses).toEqual(cases.map(() => 400));
 
     const notJson = new Request("https://signer.example.com/sign", {
@@ -117,6 +125,7 @@ describe("timestamp-signer", () => {
       headers: { "content-type": "application/json" },
       body: "{oops",
     });
+
     expect((await worker.fetch(notJson, ENV)).status).toBe(400);
   });
 
@@ -134,17 +143,20 @@ describe("timestamp-signer", () => {
       new Request("https://signer.example.com/sign", { method: "OPTIONS" }),
       ENV,
     );
+
     expect(preflight.status).toBe(204);
     expect(preflight.headers.get("access-control-allow-origin")).toBe("*");
     expect(preflight.headers.get("access-control-allow-methods")).toContain("POST");
 
     const response = await worker.fetch(signRequest({ proofHash: "d".repeat(64) }), ENV);
+
     expect(response.headers.get("access-control-allow-origin")).toBe("*");
   });
 
   it("exposes the public key and fails without a secret", async () => {
     const response = await worker.fetch(new Request("https://signer.example.com/health"), ENV);
     const body = (await response.json()) as { ok: boolean; publicKeyHex: string; keyId: string };
+
     expect(response.status).toBe(200);
     expect(body.ok).toBe(true);
     expect(body.publicKeyHex).toBe(TIMESTAMP_PUBLIC_KEY_HEX);
@@ -153,6 +165,7 @@ describe("timestamp-signer", () => {
     const broken = await worker.fetch(signRequest({ proofHash: "e".repeat(64) }), {
       TIMESTAMP_PRIVATE_KEY: "",
     });
+
     expect(broken.status).toBe(500);
   });
 });
