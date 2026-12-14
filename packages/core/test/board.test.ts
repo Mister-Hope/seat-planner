@@ -55,9 +55,11 @@ describe("board", () => {
     let board = createBoard(2, 2);
 
     board = updateCell(board, 1, 1, { score: 2 });
+
     expect(getCell(board, 1, 1)?.score).toBe(2);
 
     board = updateCell(board, 1, 1, { isSeat: false });
+
     expect(getCell(board, 1, 1)).toEqual({ row: 1, col: 1, isSeat: false, score: 0 });
     expect(updateCell(board, 9, 9, { score: 2 })).toBe(board);
   });
@@ -66,6 +68,7 @@ describe("board", () => {
     let board = createBoard(3, 3);
 
     board = paintRect(board, { row: 2, col: 2 }, { row: 3, col: 3 }, { isSeat: true, score: -1 });
+
     expect(getCell(board, 1, 1)?.score).toBe(0);
     expect(getCell(board, 2, 2)?.score).toBe(-1);
     expect(getCell(board, 3, 3)?.score).toBe(-1);
@@ -81,10 +84,12 @@ describe("board", () => {
     let board = makeBoard(3, 3, { "2,2": -2, "3,3": null });
 
     board = resizeBoard(board, 2, 2);
+
     expect(board.rows).toBe(2);
     expect(getCell(board, 2, 2)?.score).toBe(-2);
 
     board = resizeBoard(board, 4, 4);
+
     expect(getCell(board, 2, 2)?.score).toBe(-2);
     expect(getCell(board, 3, 3)?.isSeat).toBe(true);
     expect(countSeats(board)).toBe(16);

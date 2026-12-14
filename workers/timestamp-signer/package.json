@@ -10,10 +10,10 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@noble/ed25519": "^3.2.0"
+    "@noble/ed25519": "^3.3.0"
   },
   "devDependencies": {
     "typescript": "~6.0.3",
-    "wrangler": "^4.0.0"
+    "wrangler": "^4.173.1"
   }
 }

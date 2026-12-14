@@ -195,9 +195,11 @@ describe("seatStore", () => {
 
     try {
       store.goToStep(2);
+
       expect(store.step).toBe(stepBefore);
 
       await store.paint({ row: 1, col: 1 }, { row: 1, col: 1 }, { isSeat: true, score: -2 });
+
       expect(store.classState?.board.cells[0]?.score).toBe(1);
     } finally {
       release();
@@ -306,6 +308,7 @@ describe("seatStore", () => {
 
     expect(memory.classes.size).toBe(1);
     expect(memory.classes.get("class-1")!.config.name).toBe("原班级");
+
     const afterOverwrite = await memory.adapter.listSessions("class-1");
 
     expect(afterOverwrite).toHaveLength(1);

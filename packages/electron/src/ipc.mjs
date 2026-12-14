@@ -14,13 +14,13 @@ const { IPC } = channels;
 const TRUSTED_ORIGIN = "app://bundle/";
 const MAX_ID_LENGTH = 200;
 
-/** @param {unknown} value @param {string} label */
+/** @param {unknown} value - @param {string} label */
 function assertId(value, label) {
   if (typeof value !== "string" || value.length === 0 || value.length > MAX_ID_LENGTH)
     throw new TypeError(`${label} 必须是长度 1~${MAX_ID_LENGTH} 的字符串`);
 }
 
-/** @param {unknown} value @param {string} label */
+/** @param {unknown} value - @param {string} label */
 function assertClassState(value, label) {
   const state = /** @type {any} */ (value);
 
